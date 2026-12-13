@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phần Mềm Kiểm Tra Kỹ Năng Gõ Bàn Phím - Phòng Thực Hành Tin Học</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <!-- Thư viện html2canvas chụp ảnh Kết quả thực hành của học sinh (kèm bộ vẽ Canvas dự phòng nội bộ) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
+</head>
+<body>
+  <!-- Thanh tiêu đề mô phỏng cửa sổ phần mềm máy tính -->
+  <header class="app-window-bar">
+    <div class="window-brand">
+      <div class="window-dots" aria-hidden="true">
+        <span class="dot dot-red"></span>
+        <span class="dot dot-yellow"></span>
+        <span class="dot dot-green"></span>
+      </div>
+      <div class="brand-icon" aria-hidden="true">⌨️</div>
+      <div class="brand-titles">
+        <h1 id="header-app-title">TẬP GÕ BÀN PHÍM 10 NGÓN</h1>
+        <span id="header-school-subtitle" class="brand-subtitle">Phòng Thực hành Tin học</span>
+      </div>
+    </div>
+
+    <div class="window-actions">
+      <div id="drive-connection-badge" class="drive-badge drive-badge-local" title="Trạng thái kết nối Google Drive của Giáo viên">
+        <span class="status-dot"></span>
+        <span id="drive-badge-text">Đang kết nối...</span>
+      </div>
+
+      <nav class="role-switcher" aria-label="Chuyển đổi giao diện">
+        <button type="button" id="btn-switch-student" class="role-btn active">
+          <span>🎓</span> Học sinh
+        </button>
+        <button type="button" id="btn-switch-teacher" class="role-btn">
+          <span>👩‍🏫</span> Giáo viên
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- =====================================================================
+         GIAO DIỆN 1: HỌC SINH
+         ===================================================================== -->
+    <section id="student-view" class="view-section active">
+
+      <!-- BƯỚC 1: CHỌN CHẾ ĐỘ (ÔN TẬP / KIỂM TRA) & THÔNG TIN -->
+      <div id="student-login-stage" class="stage-panel active">
+        <div id="student-mode-bar" class="student-mode-bar" role="tablist" aria-label="Chọn chế độ">
+          <button type="button" id="btn-mode-exam" class="mode-tab-btn active" role="tab" aria-selected="true">
+            <span class="mode-tab-icon">📝</span>
+            <span>
+              <strong>Kiểm tra</strong>
+              <small>Thi thật • Lưu điểm</small>
+            </span>
+          </button>
+          <button type="button" id="btn-mode-practice" class="mode-tab-btn" role="tab" aria-selected="false">
+            <span class="mode-tab-icon">🎯</span>
+            <span>
+              <strong>Ôn tập</strong>
+              <small>Luyện tự do</small>
+            </span>
+          </button>
+          <span id="exam-locked-notice" class="practice-locked-pill hidden">
+            🔒 Kiểm tra chưa mở
+          </span>
+          <span id="practice-locked-notice" class="practice-locked-pill hidden">
+            🔒 Ôn tập đang tắt
+          </span>
+        </div>
+
+        <div class="student-welcome-grid">
+          <!-- Cột trái: Đăng nhập Kiểm tra HOẶC Thiết lập Ôn tập -->
+          <div class="card login-card">
+            <div class="card-header login-card-header-compact">
+              <span id="login-card-pill" class="step-pill">📝 KIỂM TRA</span>
+              <h2 id="login-card-title">Chọn Lớp &amp; Tên</h2>
+              <p id="login-card-desc" class="text-muted hidden"></p>
+            </div>
+
+            <!-- THÔNG BÁO KHI CẢ KIỂM TRA & ÔN TẬP ĐỀU ĐANG KHÓA -->
+            <div id="student-all-locked-box" class="all-locked-box hidden">
+              <div class="all-locked-icon">🔒</div>
+              <h3>Phòng thi đang khóa</h3>
+              <p class="text-muted">Chờ Giáo viên mở lớp rồi bấm làm mới.</p>
+              <button type="button" id="btn-refresh-locked" class="btn btn-primary">
+                🔄 Làm mới
+              </button>
+            </div>
+
+            <!-- LUỒNG 1: ĐĂNG NHẬP LÀM BÀI KIỂM TRA -->
+            <div id="exam-login-fields">
+              <div id="exam-allowed-classes-banner" class="exam-access-banner hidden"></div>
+              <div class="form-group">
+                <label for="student-class-select">🏫 Lớp học <span class="req">*</span></label>
+                <div class="input-row">
+                  <select id="student-class-select" class="form-control form-control-lg">
+                    <option value="">-- Chọn Lớp --</option>
+                  </select>
+                  <button type="button" id="btn-refresh-public" class="btn btn-outline btn-icon-refresh" title="Tải lại danh sách mới nhất">
+                    🔄
+                  </button>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="student-name-select">👤 Họ và tên <span class="req">*</span></label>
+                <select id="student-name-select" class="form-control form-control-lg" disabled>
+                  <option value="">-- Chọn Tên --</option>
+                </select>
+              </div>
+
+              <!-- Danh sách trực quan trạng thái học sinh trong lớp đang chọn -->
+              <div id="class-status-preview" class="class-status-box hidden">
+                <div class="class-status-header">
+                  <span id="class-status-title">Lớp</span>
+                  <div class="status-counters">
+                    <span class="badge badge-success" id="count-available">Chưa thi: 0</span>
+                    <span class="badge badge-locked" id="count-tested">🔒 Đã thi: 0</span>
+                  </div>
+                </div>
+                <div id="student-chips-list" class="student-chips-grid"></div>
+              </div>
+
+              <div class="login-cta">
+                <button type="button" id="btn-start-exam" class="btn btn-primary btn-xl btn-block btn-hero-cta" disabled>
+                  🚀 BẮT ĐẦU THI
+                </button>
+              </div>
+            </div>
+
+            <!-- LUỒNG 2: CHỌN BÀI LUYỆN ÔN TẬP TỰ DO -->
+            <div id="practice-setup-fields" class="hidden">
+              <div class="practice-group-box">
+                <div class="practice-group-title">🎹 Hàng phím (Phần 1)</div>
+                <div class="row-quick-presets" aria-label="Chọn nhanh hàng phím ôn tập">
+                  <button type="button" class="preset-chip-btn" data-practice-preset="home-only">Cơ sở</button>
+                  <button type="button" class="preset-chip-btn" data-practice-preset="top-only">Trên</button>
+                  <button type="button" class="preset-chip-btn" data-practice-preset="bottom-only">Dưới</button>
+                  <button type="button" class="preset-chip-btn" data-practice-preset="all">Cả 3</button>
+                  <button type="button" class="preset-chip-btn" data-practice-preset="none">Bỏ qua</button>
+                </div>
+                <div class="practice-row-checks">
+                  <label class="practice-check-pill">
+                    <input type="checkbox" id="chk-pr-row-home" checked />
+                    <span>Hàng cơ sở</span>
+                  </label>
+                  <label class="practice-check-pill">
+                    <input type="checkbox" id="chk-pr-row-top" checked />
+                    <span>Hàng trên</span>
+                  </label>
+                  <label class="practice-check-pill">
+                    <input type="checkbox" id="chk-pr-row-bottom" checked />
+                    <span>Hàng dưới</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="practice-passage-select">📖 Bài gõ ngắn (Phần 2)</label>
+                <select id="practice-passage-select" class="form-control">
+                  <option value="__TEACHER__">✨ Đề Giáo viên cài sẵn</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="practice-student-name">🏷️ Tên em (tùy chọn)</label>
+                <input type="text" id="practice-student-name" class="form-control" placeholder="Nhập tên nếu muốn..." />
+              </div>
+
+              <div class="practice-toggle-pills">
+                <label class="practice-toggle-pill">
+                  <input type="checkbox" id="practice-show-vk" checked />
+                  <span>⌨️ Bàn phím ảo</span>
+                </label>
+                <label class="practice-toggle-pill">
+                  <input type="checkbox" id="practice-no-timer" checked />
+                  <span>♾️ Không giới hạn giờ</span>
+                </label>
+              </div>
+
+              <p id="practice-empty-warning" class="field-hint txt-wrong hidden">
+                ⚠️ Hãy chọn ít nhất 1 hàng phím hoặc 1 bài gõ
+              </p>
+
+              <div class="login-cta">
+                <button type="button" id="btn-start-practice" class="btn btn-success btn-xl btn-block btn-hero-cta">
+                  🎯 BẮT ĐẦU ÔN TẬP
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Cột phải: Minh họa Bàn phím 10 ngón & Thông số trực quan (Không cần chữ hướng dẫn dài) -->
+          <div class="card exam-brief-card">
+            <div class="hero-visual-banner">
+              <div class="hero-artwork-box" aria-hidden="true">
+                <svg class="hero-typing-svg" viewBox="0 0 560 190" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <linearGradient id="heroSky" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stop-color="#dbeafe" />
+                      <stop offset="55%" stop-color="#e0f2fe" />
+                      <stop offset="100%" stop-color="#ede9fe" />
+                    </linearGradient>
+                    <linearGradient id="kbShell" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#334155" />
+                      <stop offset="100%" stop-color="#0f172a" />
+                    </linearGradient>
+                    <linearGradient id="goldTrophy" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#fde047" />
+                      <stop offset="100%" stop-color="#f59e0b" />
+                    </linearGradient>
+                  </defs>
+
+                  <rect width="560" height="190" rx="16" fill="url(#heroSky)" />
+                  <circle cx="88" cy="44" r="34" fill="#ffffff" opacity="0.55" />
+                  <circle cx="478" cy="40" r="42" fill="#ffffff" opacity="0.5" />
+                  <circle cx="280" cy="24" r="18" fill="#bae6fd" opacity="0.6" />
+
+                  <!-- Ngôi sao & lấp lánh -->
+                  <g class="hero-float-slow">
+                    <path d="M58 64 L63 75 L75 76 L66 84 L69 96 L58 90 L47 96 L50 84 L41 76 L53 75 Z" fill="#facc15" stroke="#eab308" stroke-width="1.5" />
+                    <circle cx="105" cy="42" r="5" fill="#60a5fa" />
+                    <circle cx="445" cy="142" r="6" fill="#34d399" />
+                  </g>
+
+                  <!-- Huy hiệu Cúp vàng bên phải -->
+                  <g class="hero-float-med" transform="translate(468, 42)">
+                    <circle cx="24" cy="28" r="28" fill="#ffffff" opacity="0.92" />
+                    <path d="M12 14 H36 V26 C36 33 31 38 24 38 C17 38 12 33 12 26 Z" fill="url(#goldTrophy)" />
+                    <path d="M12 17 H6 C6 25 9 27 12 27 M36 17 H42 C42 25 39 27 36 27" fill="none" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" />
+                    <rect x="21" y="38" width="6" height="8" rx="2" fill="#d97706" />
+                    <rect x="15" y="45" width="18" height="5" rx="2.5" fill="#b45309" />
+                  </g>
+
+                  <!-- Thẻ [E] Tắt dấu góc trái -->
+                  <g class="hero-float-med" transform="translate(36, 118)">
+                    <rect width="50" height="38" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="2" />
+                    <text x="25" y="25" text-anchor="middle" font-family="JetBrains Mono, monospace" font-weight="800" font-size="16" fill="#2563eb">[E]</text>
+                  </g>
+
+                  <!-- Khung bàn phím 10 ngón pastel ở giữa -->
+                  <g transform="translate(115, 34)">
+                    <rect x="0" y="6" width="330" height="132" rx="14" fill="#94a3b8" opacity="0.28" />
+                    <rect x="0" y="0" width="330" height="130" rx="14" fill="url(#kbShell)" />
+
+                    <!-- Hàng trên -->
+                    <g transform="translate(14, 14)">
+                      <rect x="0"   y="0" width="26" height="24" rx="5" fill="#ffe4e6" />
+                      <rect x="31"  y="0" width="26" height="24" rx="5" fill="#ffedd5" />
+                      <rect x="62"  y="0" width="26" height="24" rx="5" fill="#fef9c3" />
+                      <rect x="93"  y="0" width="26" height="24" rx="5" fill="#dcfce7" />
+                      <rect x="124" y="0" width="26" height="24" rx="5" fill="#dcfce7" />
+                      <rect x="155" y="0" width="26" height="24" rx="5" fill="#ccfbf1" />
+                      <rect x="186" y="0" width="26" height="24" rx="5" fill="#ccfbf1" />
+                      <rect x="217" y="0" width="26" height="24" rx="5" fill="#e0f2fe" />
+                      <rect x="248" y="0" width="26" height="24" rx="5" fill="#fae8ff" />
+                      <rect x="279" y="0" width="26" height="24" rx="5" fill="#fce7f3" />
+                    </g>
+
+                    <!-- Hàng cơ sở (Phím F và J sáng nổi bật) -->
+                    <g transform="translate(22, 44)">
+                      <rect x="0"   y="0" width="26" height="24" rx="5" fill="#ffe4e6" />
+                      <rect x="31"  y="0" width="26" height="24" rx="5" fill="#ffedd5" />
+                      <rect x="62"  y="0" width="26" height="24" rx="5" fill="#fef9c3" />
+                      <rect x="93"  y="0" width="26" height="24" rx="5" fill="#2563eb" />
+                      <rect x="100" y="19" width="12" height="2.5" rx="1" fill="#ffffff" />
+                      <text x="106" y="16" text-anchor="middle" font-family="JetBrains Mono, monospace" font-weight="800" font-size="12" fill="#ffffff">F</text>
+                      <rect x="124" y="0" width="26" height="24" rx="5" fill="#dcfce7" />
+                      <rect x="155" y="0" width="26" height="24" rx="5" fill="#ccfbf1" />
+                      <rect x="186" y="0" width="26" height="24" rx="5" fill="#2563eb" />
+                      <rect x="193" y="19" width="12" height="2.5" rx="1" fill="#ffffff" />
+                      <text x="199" y="16" text-anchor="middle" font-family="JetBrains Mono, monospace" font-weight="800" font-size="12" fill="#ffffff">J</text>
+                      <rect x="217" y="0" width="26" height="24" rx="5" fill="#e0f2fe" />
+                      <rect x="248" y="0" width="26" height="24" rx="5" fill="#fae8ff" />
+                      <rect x="279" y="0" width="26" height="24" rx="5" fill="#fce7f3" />
+                    </g>
+
+                    <!-- Hàng dưới -->
+                    <g transform="translate(34, 74)">
+                      <rect x="0"   y="0" width="26" height="22" rx="5" fill="#ffe4e6" />
+                      <rect x="31"  y="0" width="26" height="22" rx="5" fill="#ffedd5" />
+                      <rect x="62"  y="0" width="26" height="22" rx="5" fill="#fef9c3" />
+                      <rect x="93"  y="0" width="26" height="22" rx="5" fill="#dcfce7" />
+                      <rect x="124" y="0" width="26" height="22" rx="5" fill="#ccfbf1" />
+                      <rect x="155" y="0" width="26" height="22" rx="5" fill="#e0f2fe" />
+                      <rect x="186" y="0" width="26" height="22" rx="5" fill="#fae8ff" />
+                      <rect x="217" y="0" width="26" height="22" rx="5" fill="#fce7f3" />
+                    </g>
+
+                    <!-- Phím Space -->
+                    <rect x="92" y="102" width="146" height="18" rx="6" fill="#e0e7ff" />
+                  </g>
+                </svg>
+              </div>
+
+              <div class="hero-caption-bar">
+                <span id="brief-step-pill" class="step-pill step-pill-info">2 PHẦN • GÕ KHÔNG DẤU</span>
+                <h2 id="brief-exam-title">Thực hành Gõ bàn phím 10 ngón</h2>
+              </div>
+            </div>
+
+            <div class="brief-metrics">
+              <div class="metric-tile tile-blue">
+                <span class="metric-icon">🔤</span>
+                <div>
+                  <div class="metric-label">Số ký tự</div>
+                  <div class="metric-value" id="brief-char-count">--</div>
+                </div>
+              </div>
+              <div class="metric-tile tile-gold">
+                <span class="metric-icon">🏆</span>
+                <div>
+                  <div class="metric-label">Điểm tối đa</div>
+                  <div class="metric-value" id="brief-max-score">5 điểm</div>
+                </div>
+              </div>
+              <div class="metric-tile tile-purple">
+                <span class="metric-icon">⏱️</span>
+                <div>
+                  <div class="metric-label">Thời gian</div>
+                  <div class="metric-value" id="brief-time-limit">05:00</div>
+                </div>
+              </div>
+              <div class="metric-tile tile-green">
+                <span class="metric-icon">💾</span>
+                <div>
+                  <div class="metric-label">Lưu điểm</div>
+                  <div class="metric-value" id="brief-storage-mode">Google Drive</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="visual-chips-grid">
+              <div class="vchip vchip-indigo">
+                <span class="vchip-badge">[E]</span>
+                <strong>Tắt Unikey</strong>
+              </div>
+              <div class="vchip vchip-red">
+                <span class="vchip-badge">🔴</span>
+                <strong>Sai -0.1đ</strong>
+              </div>
+              <div class="vchip vchip-amber">
+                <span class="vchip-badge">🛡️</span>
+                <strong>≥30% Sàn 1.5đ</strong>
+              </div>
+              <div class="vchip vchip-sky">
+                <span class="vchip-badge">⚡</span>
+                <strong>WPM Tham khảo</strong>
+              </div>
+            </div>
+
+            <div class="sample-preview-snippet">
+              <div class="snippet-label">👀 Nội dung thực hành</div>
+              <div id="brief-sample-preview" class="snippet-text">Đang tải...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BƯỚC 2: MÀN HÌNH LÀM BÀI KIỂM TRA 2 PHẦN -->
+      <div id="student-exam-stage" class="stage-panel">
+        <!-- Thanh thông số trực tiếp (HUD) -->
+        <div class="exam-hud-bar">
+          <div class="hud-student-info">
+            <span class="student-avatar">👤</span>
+            <div>
+              <div class="hud-student-name" id="exam-hud-student">Học sinh</div>
+              <div class="hud-student-class" id="exam-hud-class">Lớp --</div>
+            </div>
+          </div>
+
+          <div class="hud-stats-group">
+            <div class="hud-stat">
+              <span class="hud-stat-label">Thời gian</span>
+              <span class="hud-stat-val timer-val" id="hud-timer">05:00</span>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-stat-label">Hoàn thành</span>
+              <span class="hud-stat-val" id="hud-progress">0 / 0</span>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-stat-label">Đúng / Sai</span>
+              <span class="hud-stat-val">
+                <strong class="txt-correct" id="hud-correct">0</strong> /
+                <strong class="txt-wrong" id="hud-wrong">0</strong>
+              </span>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-stat-label">Chính xác</span>
+              <span class="hud-stat-val" id="hud-accuracy">100%</span>
+            </div>
+            <div class="hud-stat" title="Chỉ tham khảo, không trừ điểm">
+              <span class="hud-stat-label">Tốc độ</span>
+              <span class="hud-stat-val" id="hud-wpm">0 WPM</span>
+            </div>
+            <div class="hud-stat hud-stat-score">
+              <span class="hud-stat-label">Điểm</span>
+              <span class="hud-stat-val" id="hud-live-score">0.00</span>
+            </div>
+          </div>
+
+          <div class="hud-actions">
+            <button type="button" id="btn-restart-practice" class="btn btn-outline hidden" title="Làm lại bài ôn tập này ngay lập tức">
+              🔄 Làm lại
+            </button>
+            <button type="button" id="btn-submit-early" class="btn btn-danger">
+              📤 Nộp bài
+            </button>
+          </div>
+        </div>
+
+        <!-- Thanh tiến độ trực quan -->
+        <div class="exam-progress-track">
+          <div id="exam-progress-fill" class="exam-progress-fill" style="width: 0%"></div>
+        </div>
+
+        <!-- Thanh tiến trình 2 Phần (Tạo tự động theo các hàng phím Giáo viên đã chọn) -->
+        <div id="exam-stages-stepper" class="exam-stepper"></div>
+
+        <!-- Cảnh báo tự động nếu phát hiện học sinh quên tắt bộ gõ tiếng Việt Unikey -->
+        <div id="unikey-warning-banner" class="unikey-alert hidden">
+          <div>
+            <strong>⚠️ Phát hiện máy đang BẬT bộ gõ Tiếng Việt có dấu (Unikey)!</strong>
+            <span>Bài kiểm tra chỉ gõ <strong>KHÔNG DẤU</strong>. Em hãy nhấn <kbd>Ctrl</kbd> + <kbd>Shift</kbd> hoặc <kbd>Alt</kbd> + <kbd>Z</kbd> để chuyển biểu tượng Unikey ở góc màn hình sang chữ <strong>[E]</strong> nhé!</span>
+          </div>
+          <button type="button" id="btn-dismiss-unikey-warn" class="btn btn-sm btn-outline">Đã hiểu</button>
+        </div>
+
+        <!-- Vùng hiển thị đoạn văn từng ký tự -->
+        <div id="typing-arena-card" class="card typing-arena-card" tabindex="0">
+          <div class="arena-top-bar">
+            <div class="arena-status-left">
+              <span id="hud-mode-badge" class="hud-mode-badge mode-exam">📝 KIỂM TRA</span>
+              <span id="arena-current-part-label" class="part-active-pill">PHẦN 1: HÀNG PHÍM CƠ SỞ</span>
+              <span id="arena-exam-title" class="arena-title">Kiểm tra thực hành gõ không dấu</span>
+            </div>
+            <span class="arena-legend">
+              <span class="legend-item"><i class="lg-dot lg-current"></i> Đang gõ</span>
+              <span class="legend-item"><i class="lg-dot lg-correct"></i> Đúng</span>
+              <span class="legend-item"><i class="lg-dot lg-wrong"></i> Sai (-0.1đ)</span>
+            </span>
+          </div>
+
+          <!-- Dải nhắc phím đang chờ gõ -->
+          <div class="char-guidance-strip">
+            <div class="next-char-callout">
+              <span>Phím cần gõ:</span>
+              <strong id="target-char-preview" class="target-char-key">a</strong>
+              <span id="live-keystroke-feedback" class="match-pill">Gõ phím đang sáng</span>
+            </div>
+          </div>
+
+          <!-- Khung nội dung 2 phần hiển thị từng ký tự -->
+          <div id="passage-display" class="passage-display char-tutor-screen" aria-label="Nội dung thực hành 2 phần"></div>
+
+          <!-- Ô input ẩn hỗ trợ thiết bị cảm ứng -->
+          <input
+            type="text"
+            id="typing-hidden-input"
+            class="sr-only-input"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            aria-label="Vùng nhận phím gõ"
+          />
+        </div>
+
+        <!-- Mô phỏng Bàn phím ảo 10 ngón -->
+        <div id="virtual-keyboard-container" class="card virtual-keyboard-card">
+          <div class="vk-header">
+            <div class="vk-next-hint">
+              <span class="vk-hint-icon">💡</span>
+              <span id="vk-char-guide">Phím gợi ý tiếp theo sẽ sáng trên bàn phím ảo</span>
+            </div>
+            <div class="vk-controls">
+              <label class="vk-toggle-label">
+                <input type="checkbox" id="chk-student-finger-color" checked />
+                <span>Màu phân vùng 10 ngón tay</span>
+              </label>
+            </div>
+          </div>
+
+          <div id="virtual-keyboard" class="virtual-keyboard finger-zones-on" aria-hidden="true"></div>
+
+          <div class="finger-legend" id="finger-legend-bar">
+            <span class="fl-item"><i class="fl-swatch f-lp"></i> Út trái</span>
+            <span class="fl-item"><i class="fl-swatch f-lr"></i> Áp út trái</span>
+            <span class="fl-item"><i class="fl-swatch f-lm"></i> Giữa trái</span>
+            <span class="fl-item"><i class="fl-swatch f-li"></i> Trỏ trái</span>
+            <span class="fl-item"><i class="fl-swatch f-th"></i> Hai ngón cái (Space)</span>
+            <span class="fl-item"><i class="fl-swatch f-ri"></i> Trỏ phải</span>
+            <span class="fl-item"><i class="fl-swatch f-rm"></i> Giữa phải</span>
+            <span class="fl-item"><i class="fl-swatch f-rr"></i> Áp út phải</span>
+            <span class="fl-item"><i class="fl-swatch f-rp"></i> Út phải</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- BƯỚC 3: KẾT QUẢ THỰC HÀNH CỦA HỌC SINH LƯU GOOGLE DRIVE -->
+      <div id="student-result-stage" class="stage-panel">
+        <!-- Trạng thái gửi kết quả thực hành lên Google Drive -->
+        <div id="upload-status-banner" class="upload-banner upload-saving">
+          <div class="upload-banner-content">
+            <span id="upload-status-icon" class="upload-icon">⏳</span>
+            <div>
+              <strong id="upload-status-title">Đang lưu điểm và ảnh Kết quả thực hành của học sinh về Google Drive của Giáo viên...</strong>
+              <p id="upload-status-desc">Vui lòng không đóng trình duyệt trong giây lát.</p>
+            </div>
+          </div>
+          <div class="upload-banner-actions">
+            <button type="button" id="btn-practice-retry-same" class="btn btn-success hidden">🔄 Ôn lại bài này ngay</button>
+            <button type="button" id="btn-retry-upload" class="btn btn-warning hidden">🔄 Thử gửi lại lên Drive</button>
+            <button type="button" id="btn-back-to-login" class="btn btn-primary" disabled>
+              ✅ Hoàn tất &amp; Về màn hình chọn Học sinh
+            </button>
+          </div>
+        </div>
+
+        <!-- THỐNG KÊ PHÍM HAY GÕ SAI NHẤT -->
+        <div id="proof-mistyped-card" class="card mistyped-card">
+          <div class="mistyped-card-header">
+            <div>
+              <h3>🎯 Phím hay gõ sai nhất</h3>
+            </div>
+            <span id="mistyped-summary-badge" class="badge badge-success">0 phím gõ sai</span>
+          </div>
+          <div id="mistyped-keys-list" class="mistyped-keys-grid"></div>
+        </div>
+
+        <!-- PHIẾU KẾT QUẢ THỰC HÀNH CỦA HỌC SINH (Vùng chụp ảnh PNG gửi về Google Drive) -->
+        <div id="proof-capture-card" class="proof-card">
+          <div class="proof-card-banner">
+            <div class="proof-banner-left">
+              <div class="proof-school" id="proof-school-name">PHÒNG THỰC HÀNH TIN HỌC</div>
+              <h2 id="proof-main-title" class="proof-main-title">KẾT QUẢ THỰC HÀNH CỦA HỌC SINH</h2>
+              <div class="proof-exam-subtitle" id="proof-exam-title">Kiểm tra thực hành Kỹ năng Gõ bàn phím 10 ngón</div>
+            </div>
+            <div class="proof-score-seal">
+              <span class="seal-label">ĐIỂM ĐẠT ĐƯỢC</span>
+              <div class="seal-score">
+                <strong id="proof-final-score">0.00</strong>
+                <span id="proof-max-score">/ 5</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="proof-meta-grid">
+            <div class="proof-meta-item">
+              <span class="pm-label">Họ và tên Học sinh:</span>
+              <strong class="pm-value" id="proof-student-name">--</strong>
+            </div>
+            <div class="proof-meta-item">
+              <span class="pm-label">Lớp học:</span>
+              <strong class="pm-value" id="proof-class-name">--</strong>
+            </div>
+            <div class="proof-meta-item">
+              <span class="pm-label">Thời điểm nộp bài:</span>
+              <strong class="pm-value" id="proof-timestamp">--</strong>
+            </div>
+            <div class="proof-meta-item">
+              <span class="pm-label">Thời gian hoàn thành:</span>
+              <strong class="pm-value" id="proof-duration">--</strong>
+            </div>
+          </div>
+
+          <div class="proof-stats-grid">
+            <div class="pstat-box">
+              <span class="pstat-label">Tổng số ký tự (2 phần)</span>
+              <strong class="pstat-num" id="proof-total-chars">0</strong>
+            </div>
+            <div class="pstat-box pstat-correct">
+              <span class="pstat-label">Ký tự đúng (0 lỗi)</span>
+              <strong class="pstat-num" id="proof-correct-chars">0</strong>
+            </div>
+            <div class="pstat-box pstat-wrong">
+              <span class="pstat-label">Lỗi sai / Chưa gõ</span>
+              <strong class="pstat-num" id="proof-wrong-chars">0</strong>
+            </div>
+            <div class="pstat-box pstat-penalty">
+              <span class="pstat-label">Trừ lỗi / Điểm sàn</span>
+              <strong class="pstat-num" id="proof-penalty-detail">-0đ (100%)</strong>
+            </div>
+            <div class="pstat-box pstat-wpm">
+              <span class="pstat-label">Tốc độ WPM (Tham khảo)</span>
+              <strong class="pstat-num" id="proof-wpm">0 WPM</strong>
+            </div>
+          </div>
+
+          <!-- Thống kê riêng từng phần -->
+          <div id="proof-parts-summary" class="proof-parts-summary"></div>
+
+          <div class="proof-formula-note" id="proof-formula-explain">
+            Không miễn phạt lỗi: mỗi ký tự sai hoặc bỏ trống bị trừ 0.1 điểm, làm tròn xuống theo bậc 0.5. Chỉ đạt tối đa 5.0đ khi 0 lỗi và hoàn thành 100%. Gõ ≥ 30% đề giữ điểm sàn 1.5đ.
+          </div>
+
+          <div class="proof-passage-evidence">
+            <div class="evidence-header">
+              <strong>CHI TIẾT KẾT QUẢ THỰC HÀNH CỦA HỌC SINH (PHẦN 1 &amp; PHẦN 2)</strong>
+              <span class="evidence-legend">
+                <span class="ev-tag ev-ok">Gõ đúng ngay</span>
+                <span class="ev-tag ev-err">Gõ sai (Khóa đỏ - 1 lỗi)</span>
+                <span class="ev-tag ev-skip">Chưa hoàn thành</span>
+              </span>
+            </div>
+            <div id="proof-chars-detail" class="evidence-chars-box"></div>
+          </div>
+
+          <div class="proof-footer">
+            <span id="proof-receipt-code">Mã bài thực hành: #--</span>
+            <span>Phần mềm Kiểm tra Kỹ năng Gõ bàn phím - Kết quả thực hành của học sinh</span>
+          </div>
+        </div>
+
+        <!-- Khung xem trước ảnh PNG Kết quả thực hành của học sinh gửi về Drive -->
+        <div id="student-captured-preview-card" class="card captured-preview-card">
+          <div class="captured-preview-header">
+            <div>
+              <h3>📸 Kết quả thực hành của học sinh (Ảnh PNG lưu Google Drive)</h3>
+              <p class="text-muted">Ảnh Kết quả thực hành của học sinh được lưu tự động vào thư mục Lớp học trên Google Drive của Giáo viên.</p>
+            </div>
+            <a id="btn-download-student-proof" class="btn btn-outline" download="KetQuaThucHanh.png" href="#">
+              💾 Tải ảnh Kết quả thực hành
+            </a>
+          </div>
+          <div class="captured-img-frame">
+            <img id="student-captured-img" alt="Kết quả thực hành của học sinh" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         GIAO DIỆN 2: GIÁO VIÊN
+         ===================================================================== -->
+    <section id="teacher-view" class="view-section">
+
+      <!-- ĐĂNG NHẬP GIÁO VIÊN -->
+      <div id="teacher-login-panel" class="teacher-auth-wrap">
+        <div class="card teacher-auth-card">
+          <div class="auth-icon">🔐</div>
+          <h2>Đăng nhập Quản trị Giáo viên</h2>
+          <p class="text-muted">Nhập mật khẩu Giáo viên để thiết lập lớp học, nội dung 2 phần kiểm tra, điểm tối đa và xem Kết quả thực hành của học sinh từ Google Drive.</p>
+
+          <form id="teacher-login-form">
+            <div class="form-group">
+              <label for="teacher-password-input">Mật khẩu Giáo viên</label>
+              <input
+                type="password"
+                id="teacher-password-input"
+                class="form-control form-control-lg"
+                placeholder="Nhập mật khẩu (mặc định lần đầu: 123456)"
+                required
+              />
+            </div>
+            <button type="submit" id="btn-teacher-login" class="btn btn-primary btn-lg btn-block">
+              Đăng nhập Bảng điều khiển
+            </button>
+          </form>
+
+          <div class="auth-quick-note">
+            <span>💡 Chưa kết nối Google Drive? Sau khi đăng nhập (mật khẩu mặc định <code>123456</code>), vào thẻ <strong>"Kết nối Google Drive"</strong> để gắn link lưu trữ thật trong 2 phút.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- BẢNG ĐIỀU KHIỂN GIÁO VIÊN -->
+      <div id="teacher-dashboard-panel" class="teacher-dashboard hidden">
+        <!-- Thanh điều hướng Tab của Giáo viên -->
+        <div class="teacher-topbar card">
+          <div class="teacher-tabs" role="tablist">
+            <button type="button" class="t-tab active" data-tab="tab-exam-config">
+              📝 1. Thiết lập Đề 2 Phần &amp; Điểm
+            </button>
+            <button type="button" class="t-tab" data-tab="tab-class-roster">
+              👥 2. Quản lý Lớp &amp; Học sinh
+            </button>
+            <button type="button" class="t-tab" data-tab="tab-results-drive">
+              📊 3. Kết quả thực hành của học sinh
+            </button>
+            <button type="button" class="t-tab" data-tab="tab-drive-setup">
+              ☁️ 4. Kết nối Google Drive &amp; Cài đặt
+            </button>
+          </div>
+          <div class="teacher-topbar-right">
+            <button type="button" id="btn-teacher-reload" class="btn btn-outline btn-sm">
+              🔄 Đồng bộ dữ liệu
+            </button>
+            <button type="button" id="btn-teacher-logout" class="btn btn-ghost btn-sm">
+              Đăng xuất
+            </button>
+          </div>
+        </div>
+
+        <!-- Cảnh báo nhắc kết nối Google Drive nếu đang ở chế độ cục bộ -->
+        <div id="teacher-cloud-alert" class="cloud-alert-banner hidden">
+          <div>
+            <strong>⚠️ Chưa gắn đường dẫn Google Apps Script của Giáo viên!</strong>
+            <span>Hiện tại dữ liệu mới lưu tạm trên trình duyệt máy này. Hãy mở mục <strong>"4. Kết nối Google Drive &amp; Cài đặt"</strong> để kết nối Google Drive &amp; Google Sheets thật cho cả phòng máy.</span>
+          </div>
+          <button type="button" id="btn-jump-drive-tab" class="btn btn-warning btn-sm">
+            Cài đặt Google Drive ngay →
+          </button>
+        </div>
+
+        <!-- TAB 1: THIẾT LẬP BÀI KIỂM TRA 2 PHẦN & ĐIỂM TỐI ĐA -->
+        <div id="tab-exam-config" class="t-tab-panel active">
+          <div class="teacher-two-col">
+            <div class="card">
+              <div class="card-header">
+                <h2>Thiết lập Nội dung Bài kiểm tra 2 Phần (Không dấu)</h2>
+                <p class="text-muted">Phần 1 có thể chọn gõ chỉ Hàng phím cơ sở, Hàng phím trên, Hàng phím dưới hoặc kết hợp nhiều hàng; Phần 2 hoàn thành bài gõ văn bản ngắn không dấu.</p>
+              </div>
+
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="cfg-school-name">Tên Trường / Phòng máy</label>
+                  <input type="text" id="cfg-school-name" class="form-control" placeholder="VD: Trường THCS Nguyễn Du - Phòng máy 1" />
+                </div>
+                <div class="form-group">
+                  <label for="cfg-exam-title">Tiêu đề Bài kiểm tra</label>
+                  <input type="text" id="cfg-exam-title" class="form-control" placeholder="VD: Kiểm tra thực hành Gõ bàn phím 10 ngón" />
+                </div>
+              </div>
+
+              <!-- PHẦN 1: CHỌN HÀNG PHÍM & NỘI DUNG -->
+              <div class="config-part-box">
+                <div class="config-part-header">
+                  <div>
+                    <strong>PHẦN 1: Chọn hàng phím &amp; nội dung ký tự kiểm tra</strong>
+                    <span id="cfg-part1-active-badge" class="badge badge-info" style="margin-left: 6px;">Đang chọn: 3/3 hàng</span>
+                  </div>
+                  <button type="button" id="btn-reset-default-rows" class="btn btn-outline btn-sm">
+                    ↺ Khôi phục mẫu 3 hàng chuẩn
+                  </button>
+                </div>
+
+                <div class="row-quick-presets" aria-label="Chọn nhanh cấu hình Phần 1">
+                  <span class="preset-label">Chọn nhanh:</span>
+                  <button type="button" class="preset-chip-btn" data-row-preset="home-only">Chỉ Hàng cơ sở</button>
+                  <button type="button" class="preset-chip-btn" data-row-preset="top-only">Chỉ Hàng trên</button>
+                  <button type="button" class="preset-chip-btn" data-row-preset="bottom-only">Chỉ Hàng dưới</button>
+                  <button type="button" class="preset-chip-btn" data-row-preset="home-top">Cơ sở + Trên</button>
+                  <button type="button" class="preset-chip-btn" data-row-preset="home-bottom">Cơ sở + Dưới</button>
+                  <button type="button" class="preset-chip-btn" data-row-preset="all">Cả 3 hàng phím</button>
+                </div>
+
+                <div id="row-config-home" class="row-config-item">
+                  <div class="row-config-top">
+                    <label class="row-config-toggle" for="cfg-enable-row-home">
+                      <input type="checkbox" id="cfg-enable-row-home" checked />
+                      <span>Hàng phím cơ sở</span>
+                    </label>
+                    <span id="status-row-home" class="badge badge-success">Đang bật</span>
+                  </div>
+                  <input type="text" id="cfg-row-home" class="form-control font-mono-input" placeholder="asdf jkl; asdf jkl; fjdk slaj..." />
+                </div>
+
+                <div id="row-config-top" class="row-config-item">
+                  <div class="row-config-top">
+                    <label class="row-config-toggle" for="cfg-enable-row-top">
+                      <input type="checkbox" id="cfg-enable-row-top" checked />
+                      <span>Hàng phím trên</span>
+                    </label>
+                    <span id="status-row-top" class="badge badge-success">Đang bật</span>
+                  </div>
+                  <input type="text" id="cfg-row-top" class="form-control font-mono-input" placeholder="qwer uiop qwer uiop tyru eiwo..." />
+                </div>
+
+                <div id="row-config-bottom" class="row-config-item mb-0">
+                  <div class="row-config-top">
+                    <label class="row-config-toggle" for="cfg-enable-row-bottom">
+                      <input type="checkbox" id="cfg-enable-row-bottom" checked />
+                      <span>Hàng phím dưới</span>
+                    </label>
+                    <span id="status-row-bottom" class="badge badge-success">Đang bật</span>
+                  </div>
+                  <input type="text" id="cfg-row-bottom" class="form-control font-mono-input" placeholder="zxcv m,./ zxcv m,./ bnm, zxcv..." />
+                </div>
+              </div>
+
+              <!-- PHẦN 2: BÀI GÕ NGẮN -->
+              <div class="config-part-box mt-14">
+                <div class="config-part-header">
+                  <strong>PHẦN 2: Hoàn thành bài gõ văn bản ngắn (Không dấu)</strong>
+                  <div class="counter-actions">
+                    <button type="button" id="btn-strip-accents-now" class="btn btn-outline btn-sm">
+                      ✨ Chuyển thành không dấu
+                    </button>
+                    <span id="cfg-text-stats" class="counter-pill">Tổng đề: 0 ký tự</span>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="cfg-preset-select">Chọn nhanh từ Thư viện bài gõ ngắn không dấu (Tùy chọn)</label>
+                  <select id="cfg-preset-select" class="form-control">
+                    <option value="">-- Giữ nội dung hiện tại hoặc chọn một bài gõ ngắn mẫu --</option>
+                  </select>
+                </div>
+
+                <div class="form-group mb-0">
+                  <label for="cfg-sample-text">Nội dung bài gõ ngắn Phần 2 <span class="req">*</span></label>
+                  <textarea
+                    id="cfg-sample-text"
+                    class="form-control textarea-passage"
+                    rows="5"
+                    placeholder="Nhập hoặc dán đoạn văn ngắn cho Phần 2 (nếu có dấu hệ thống sẽ tự động bỏ dấu khi lưu)..."
+                  ></textarea>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2>Thiết lập Điểm số &amp; Quy chế gõ</h2>
+                <p class="text-muted">Cấu hình điểm tối đa, giới hạn thời gian và hỗ trợ bàn phím ảo.</p>
+              </div>
+
+              <div class="form-group">
+                <label for="cfg-max-score">Điểm tối đa của bài kiểm tra <span class="req">*</span></label>
+                <input type="number" id="cfg-max-score" class="form-control form-control-lg" min="1" max="1000" step="0.5" value="5" />
+              </div>
+
+              <div class="scoring-simulator-box">
+                <h4>📐 Quy tắc chấm điểm (Trừ 0.1đ/lỗi &amp; Điểm sàn 1.5đ)</h4>
+                <p>Mỗi phím gõ sai bị <strong>khóa màu đỏ ngay</strong>, học sinh phải gõ lại đúng mới qua ký tự kế tiếp:</p>
+                <ul id="cfg-scoring-examples" class="scoring-examples-list">
+                  <li><strong>Không miễn phạt lỗi:</strong> Chỉ đạt <strong>5 / 5 điểm</strong> khi <strong>0 lỗi sai</strong> và hoàn thành <strong>100% đề bài</strong>.</li>
+                  <li><strong>Mỗi ký tự sai hoặc bỏ trống trừ 0.1đ:</strong> Điểm sau trừ <strong>làm tròn xuống bậc 0.5</strong> (VD: 1 lỗi → 4.5đ; 6 lỗi → 4đ).</li>
+                  <li><strong>Điểm sàn tối thiểu 1.5đ:</strong> Nếu gõ được ít nhất <strong>30% đề</strong> nhưng sai nhiều, giữ tối thiểu <strong>1.5 điểm</strong>.</li>
+                  <li><strong>Tốc độ gõ (WPM):</strong> Chỉ hiển thị tham khảo, không trừ điểm.</li>
+                </ul>
+              </div>
+
+              <div class="toggle-group-box">
+                <div id="cfg-exam-gate-box" class="exam-gate-config-box">
+                  <div class="exam-gate-top">
+                    <label class="switch-row">
+                      <input type="checkbox" id="cfg-allow-exam" />
+                      <div>
+                        <strong>Bật chế độ Kiểm tra (Mở phòng thi theo lớp)</strong>
+                        <span>Chỉ khi Giáo viên bật mục này và chọn đúng Lớp bên dưới thì lớp đó mới được phép vào thi.</span>
+                      </div>
+                    </label>
+                    <span id="cfg-exam-gate-status" class="badge badge-locked">Đang khóa thi</span>
+                  </div>
+
+                  <div id="cfg-exam-classes-panel" class="exam-classes-panel row-disabled">
+                    <div class="exam-classes-header">
+                      <span>Chọn Lớp được phép vào Kiểm tra:</span>
+                      <div class="counter-actions">
+                        <button type="button" id="btn-cfg-exam-all-classes" class="btn btn-outline btn-sm">✓ Chọn tất cả</button>
+                        <button type="button" id="btn-cfg-exam-clear-classes" class="btn btn-outline btn-sm">✕ Bỏ chọn</button>
+                      </div>
+                    </div>
+                    <div id="cfg-exam-classes-list" class="exam-classes-checklist"></div>
+                    <p id="cfg-exam-classes-warning" class="field-hint txt-wrong hidden">
+                      ⚠️ Vui lòng chọn ít nhất 1 Lớp được phép thi (hoặc tắt công tắc Kiểm tra ở trên).
+                    </p>
+                  </div>
+                </div>
+
+                <label class="switch-row switch-row-highlight">
+                  <input type="checkbox" id="cfg-allow-practice" checked />
+                  <div>
+                    <strong>Cho phép Học sinh sử dụng chế độ Ôn tập</strong>
+                    <span>Bật khi cho học sinh tự luyện hàng phím và bài mẫu (không ghi vào bảng điểm Drive). Tắt khi vào tiết Kiểm tra chính thức.</span>
+                  </div>
+                </label>
+
+                <label class="switch-row">
+                  <input type="checkbox" id="cfg-time-enabled" checked />
+                  <div>
+                    <strong>Giới hạn thời gian làm bài</strong>
+                    <span>Tự động thu bài và lưu Kết quả thực hành của học sinh khi hết giờ</span>
+                  </div>
+                </label>
+
+                <div id="cfg-time-inputs" class="time-input-inline">
+                  <label for="cfg-time-seconds">Thời gian quy định (giây):</label>
+                  <input type="number" id="cfg-time-seconds" class="form-control" min="30" max="3600" step="15" value="300" />
+                  <span id="cfg-time-human" class="badge badge-info">= 5 phút 00 giây</span>
+                </div>
+
+                <label class="switch-row">
+                  <input type="checkbox" id="cfg-show-vk" checked />
+                  <div>
+                    <strong>Hiển thị Bàn phím ảo mô phỏng cho học sinh</strong>
+                    <span>Sáng đúng phím cần gõ tiếp theo và hướng dẫn ngón tay</span>
+                  </div>
+                </label>
+
+                <label class="switch-row">
+                  <input type="checkbox" id="cfg-show-finger" checked />
+                  <div>
+                    <strong>Hiển thị màu phân vùng 10 ngón tay</strong>
+                    <span>Giúp học sinh đặt đúng vị trí ngón tay trên các hàng phím</span>
+                  </div>
+                </label>
+              </div>
+
+              <div class="card-footer-cta">
+                <button type="button" id="btn-save-exam-config" class="btn btn-primary btn-lg btn-block">
+                  💾 LƯU THIẾT LẬP ĐỀ KIỂM TRA 2 PHẦN
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: QUẢN LÝ LỚP HỌC & DANH SÁCH HỌC SINH -->
+        <div id="tab-class-roster" class="t-tab-panel">
+          <div class="roster-layout">
+            <div class="card roster-classes-card">
+              <div class="card-header">
+                <h2>Danh sách Lớp học</h2>
+                <p class="text-muted">Thêm hoặc chọn lớp để quản lý danh sách học sinh.</p>
+              </div>
+
+              <div class="add-inline-row">
+                <input type="text" id="new-class-input" class="form-control" placeholder="Tên lớp mới (VD: 6A3, 7B1)..." />
+                <button type="button" id="btn-add-class" class="btn btn-primary">+ Thêm lớp</button>
+              </div>
+
+              <div id="teacher-class-list" class="teacher-class-list"></div>
+
+              <div class="roster-save-bar">
+                <button type="button" id="btn-save-roster" class="btn btn-success btn-lg btn-block">
+                  ☁️ Lưu toàn bộ Danh sách Lớp &amp; HS
+                </button>
+              </div>
+            </div>
+
+            <div class="card roster-students-card">
+              <div class="roster-students-header">
+                <div>
+                  <h2 id="selected-class-heading">Học sinh lớp --</h2>
+                  <p class="text-muted" id="selected-class-sub">Chọn một lớp ở cột bên trái để thêm hoặc chỉnh sửa học sinh.</p>
+                </div>
+                <div class="roster-header-actions">
+                  <button type="button" id="btn-unlock-whole-class" class="btn btn-outline btn-sm">
+                    🔓 Mở khóa thi lại cả lớp này
+                  </button>
+                  <button type="button" id="btn-delete-class" class="btn btn-danger-outline btn-sm">
+                    🗑️ Xóa lớp
+                  </button>
+                </div>
+              </div>
+
+              <div class="bulk-add-box">
+                <div class="add-inline-row">
+                  <input type="text" id="single-student-input" class="form-control" placeholder="Nhập họ và tên 1 học sinh rồi nhấn Thêm..." />
+                  <button type="button" id="btn-add-single-student" class="btn btn-primary">+ Thêm HS</button>
+                  <button type="button" id="btn-toggle-bulk-paste" class="btn btn-outline">📋 Dán danh sách từ Excel/Word</button>
+                </div>
+
+                <div id="bulk-paste-area" class="bulk-paste-drawer hidden">
+                  <label for="bulk-students-textarea">Dán danh sách họ tên học sinh (mỗi dòng 1 học sinh):</label>
+                  <textarea
+                    id="bulk-students-textarea"
+                    class="form-control"
+                    rows="5"
+                    placeholder="Nguyễn Văn An&#10;Trần Thị Bình&#10;Lê Hoàng Cường..."
+                  ></textarea>
+                  <div class="bulk-paste-actions">
+                    <span class="field-hint">Tự động bỏ dòng trống, số thứ tự đầu dòng và tên trùng lặp.</span>
+                    <div>
+                      <button type="button" id="btn-apply-bulk-append" class="btn btn-primary btn-sm">+ Thêm nối tiếp vào lớp</button>
+                      <button type="button" id="btn-apply-bulk-replace" class="btn btn-warning btn-sm">Thay thế danh sách lớp này</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 60px">STT</th>
+                      <th>Họ và tên Học sinh</th>
+                      <th style="width: 220px">Trạng thái dự thi (Drive)</th>
+                      <th style="width: 210px">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="roster-students-tbody">
+                    <tr>
+                      <td colspan="4" class="empty-cell">Hãy chọn một lớp học ở bên trái.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: KẾT QUẢ THỰC HÀNH CỦA HỌC SINH TRÊN GOOGLE DRIVE -->
+        <div id="tab-results-drive" class="t-tab-panel">
+          <div class="stats-kpi-grid">
+            <div class="card kpi-card">
+              <span class="kpi-label">Tổng lượt đã nộp bài</span>
+              <strong class="kpi-val" id="kpi-total-submitted">0</strong>
+            </div>
+            <div class="card kpi-card">
+              <span class="kpi-label">Điểm trung bình</span>
+              <strong class="kpi-val" id="kpi-avg-score">0.00</strong>
+            </div>
+            <div class="card kpi-card">
+              <span class="kpi-label">Tốc độ TB (Tham khảo)</span>
+              <strong class="kpi-val" id="kpi-avg-cpm">0 WPM</strong>
+            </div>
+            <div class="card kpi-card">
+              <span class="kpi-label">Tỉ lệ ký tự đúng TB</span>
+              <strong class="kpi-val" id="kpi-avg-acc">0%</strong>
+            </div>
+          </div>
+
+          <div class="card results-table-card">
+            <div class="results-toolbar">
+              <div class="toolbar-filters">
+                <select id="filter-result-class" class="form-control">
+                  <option value="ALL">Tất cả các lớp</option>
+                </select>
+                <input type="text" id="filter-result-search" class="form-control" placeholder="🔍 Tìm theo tên học sinh..." />
+              </div>
+
+              <div class="toolbar-buttons">
+                <a id="link-open-drive-folder" href="#" target="_blank" rel="noopener" class="btn btn-outline hidden">
+                  📁 Mở thư mục Kết quả thực hành trên Drive
+                </a>
+                <a id="link-open-google-sheet" href="#" target="_blank" rel="noopener" class="btn btn-outline hidden">
+                  📗 Mở bảng điểm Google Sheets
+                </a>
+                <button type="button" id="btn-export-csv" class="btn btn-success">
+                  📥 Xuất bảng điểm Excel (.CSV)
+                </button>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>STT</th>
+                    <th>Thời gian nộp</th>
+                    <th>Lớp</th>
+                    <th>Họ và tên</th>
+                    <th>Điểm số</th>
+                    <th>Ký tự đúng / Tổng</th>
+                    <th>Số lỗi sai (% Trừ)</th>
+                    <th>Tốc độ</th>
+                    <th>Kết quả thực hành (Drive)</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="results-tbody">
+                  <tr>
+                    <td colspan="10" class="empty-cell">Chưa có học sinh nào nộp bài kiểm tra.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: KẾT NỐI GOOGLE DRIVE & CÀI ĐẶT HỆ THỐNG -->
+        <div id="tab-drive-setup" class="t-tab-panel">
+          <div class="teacher-two-col">
+            <div class="card">
+              <div class="card-header">
+                <h2>☁️ Kết nối Google Drive &amp; Google Sheets của Giáo viên</h2>
+                <p class="text-muted">Dán đường dẫn Web App Google Apps Script để toàn bộ điểm thi và ảnh Kết quả thực hành của học sinh tự động lưu về Google Drive của Thầy/Cô.</p>
+              </div>
+
+              <div class="form-group">
+                <label for="gas-url-input">URL Web App Google Apps Script (kết thúc bằng <code>/exec</code>)</label>
+                <input
+                  type="url"
+                  id="gas-url-input"
+                  class="form-control"
+                  placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                />
+              </div>
+
+              <div class="button-row-wrap">
+                <button type="button" id="btn-connect-gas" class="btn btn-primary">
+                  🔗 Kiểm tra &amp; Lưu kết nối Google Drive
+                </button>
+                <button type="button" id="btn-push-local-to-cloud" class="btn btn-outline">
+                  ⬆️ Đẩy đề thi &amp; danh sách lớp hiện tại lên Drive
+                </button>
+                <button type="button" id="btn-disconnect-gas" class="btn btn-danger-outline">
+                  Ngắt kết nối (Dùng cục bộ)
+                </button>
+              </div>
+
+              <div id="gas-test-result" class="connection-result-box hidden"></div>
+
+              <hr class="divider" />
+
+              <h3>🖥️ Cách triển khai cho toàn bộ máy tính Học sinh</h3>
+              <ul class="deploy-tips-list">
+                <li>
+                  <strong>Cách 1 (Gửi link nhanh):</strong> Sau khi kết nối thành công ở trên, sao chép đường link dưới đây mở trên các máy học sinh (link đã đính kèm sẵn địa chỉ Drive của Giáo viên):
+                  <div class="add-inline-row mt-8">
+                    <input type="text" id="shareable-student-link" class="form-control" readonly placeholder="Kết nối URL Apps Script để tạo link chia sẻ..." />
+                    <button type="button" id="btn-copy-student-link" class="btn btn-outline">📋 Sao chép link</button>
+                  </div>
+                </li>
+                <li>
+                  <strong>Cách 2 (Cố định vĩnh viễn trong mã nguồn):</strong> Mở file <code>js/config.js</code>, dán URL Web App vào dòng <code>GOOGLE_SCRIPT_URL: "..."</code> rồi copy thư mục web ra phòng máy hoặc đưa lên GitHub Pages.
+                </li>
+              </ul>
+
+              <hr class="divider" />
+
+              <h3>🔑 Đổi mật khẩu Giáo viên</h3>
+              <div class="add-inline-row">
+                <input type="password" id="new-teacher-password" class="form-control" placeholder="Nhập mật khẩu mới (tối thiểu 4 ký tự)..." />
+                <button type="button" id="btn-change-password" class="btn btn-primary">Cập nhật mật khẩu</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2>📘 Hướng dẫn tạo kết nối Google Drive trong 2 phút</h2>
+                <p class="text-muted">Script sẽ tự động tạo Bảng điểm và Thư mục chứa ảnh Kết quả thực hành của học sinh trên Google Drive của Giáo viên.</p>
+              </div>
+
+              <ol class="setup-steps-list">
+                <li>
+                  Đăng nhập tài khoản Google của Giáo viên, mở <a href="https://sheets.new" target="_blank" rel="noopener"><strong>Google Trang tính mới (sheets.new)</strong></a> và đặt tên file (ví dụ: <em>QuanLyThiGoBanPhim</em>).
+                </li>
+                <li>
+                  Trên thanh menu Google Sheets, chọn <strong>Tiện ích mở rộng (Extensions)</strong> → <strong>Apps Script</strong>.
+                </li>
+                <li>
+                  Xóa đoạn mã mặc định trong khung soạn thảo, bấm nút <strong>"Sao chép mã Code.gs"</strong> bên dưới rồi dán vào và nhấn biểu tượng <strong>Lưu (Ctrl+S)</strong>.
+                </li>
+                <li>
+                  Nhấn nút <strong>Triển khai (Deploy)</strong> ở góc phải trên → <strong>Tùy chọn triển khai mới (New deployment)</strong>:
+                  <ul>
+                    <li>Chọn loại: biểu tượng bánh răng ⚙️ → <strong>Ứng dụng web (Web app)</strong>.</li>
+                    <li>Thực thi dưới dạng (Execute as): <strong>Tôi (Me)</strong>.</li>
+                    <li>Ai có quyền truy cập (Who has access): Chọn <strong>Bất kỳ ai (Anyone)</strong>.</li>
+                  </ul>
+                </li>
+                <li>
+                  Nhấn <strong>Triển khai</strong> → Cấp quyền truy cập Google Drive &amp; Sheets (*Nâng cao / Advanced → Đi tới dự án... → Cho phép*).
+                </li>
+                <li>
+                  Sao chép đường dẫn <strong>URL ứng dụng web (kết thúc bằng <code>/exec</code>)</strong> và dán vào ô kết nối ở cột bên trái!
+                </li>
+              </ol>
+
+              <div class="code-preview-box">
+                <div class="code-preview-bar">
+                  <span>Mã nguồn Google Apps Script (<code>Code.gs</code>)</span>
+                  <button type="button" id="btn-copy-gas-code" class="btn btn-primary btn-sm">
+                    📋 Sao chép toàn bộ mã Code.gs
+                  </button>
+                </div>
+                <textarea id="gas-code-display" class="code-textarea" rows="8" readonly></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL XEM KẾT QUẢ THỰC HÀNH CỦA HỌC SINH -->
+  <div id="proof-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-proof-title">Kết quả thực hành của học sinh</h3>
+          <p id="modal-proof-subtitle" class="text-muted"></p>
+        </div>
+        <div class="modal-header-actions">
+          <a id="modal-open-drive-link" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm hidden">
+            ↗️ Mở file gốc trên Google Drive
+          </a>
+          <a id="modal-download-proof" href="#" download="KetQuaThucHanh.png" class="btn btn-primary btn-sm hidden">
+            💾 Tải ảnh về máy
+          </a>
+          <button type="button" id="btn-close-proof-modal" class="btn btn-ghost btn-sm">✕ Đóng</button>
+        </div>
+      </div>
+      <div class="modal-body proof-modal-body">
+        <div id="modal-proof-loading" class="modal-loading">⏳ Đang tải ảnh Kết quả thực hành của học sinh từ Google Drive...</div>
+        <img id="modal-proof-img" class="modal-proof-image hidden" alt="Kết quả thực hành của học sinh" />
+        <div id="modal-proof-fallback" class="modal-fallback-detail hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL XÁC NHẬN THAO TÁC -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h3 id="confirm-modal-title">Xác nhận</h3>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-modal-message"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-confirm-cancel" class="btn btn-outline">Hủy bỏ</button>
+        <button type="button" id="btn-confirm-ok" class="btn btn-primary">Đồng ý</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- KHUNG THÔNG BÁO TOAST -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- SCRIPTS -->
+  <script src="js/config.js"></script>
+  <script src="js/gas-template.js"></script>
+  <script src="js/storage-api.js"></script>
+  <script src="js/keyboard.js"></script>
+  <script src="js/proof-capture.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
