@@ -52,7 +52,20 @@ Trang web mô phỏng phần mềm kiểm tra kỹ năng gõ bàn phím 10 ngón
 
 ---
 
-## 3. Cách triển khai ra phòng máy Tin học hoặc Internet
+## 3. Cấu trúc 2 trang tách biệt (Học sinh & Giáo viên) và Cách triển khai
 
-- **Cách A (Khuyên dùng cho phòng máy & GitHub Pages):** Mở file `js/config.js`, dán URL `/exec` vào biến `GOOGLE_SCRIPT_URL: "..."`, lưu lại rồi copy thư mục ra các máy học sinh hoặc đưa lên GitHub Pages / Netlify.
-- **Cách B (Gửi link nhanh):** Mở `index.html` → **Giao diện Giáo viên** (mật khẩu mặc định: `123456`) → mục **4. Kết nối Google Drive & Cài đặt** → dán URL `/exec` và sao chép **Link làm bài dành cho máy Học sinh**.
+Phần mềm được tách làm **2 trang độc lập hoàn toàn**:
+- **`index.html` (hoặc link gốc `/` trên GitHub Pages):** Giao diện thuần túy **dành cho Học sinh** (chỉ có Ôn tập & Kiểm tra, hoàn toàn không hiển thị nút hay chức năng Giáo viên).
+- **`giaovien.html` (`/giaovien.html` trên GitHub Pages):** Cổng **Quản trị dành riêng cho Giáo viên** (đăng nhập bằng mật khẩu, mặc định lần đầu: `123456`).
+
+### Cách triển khai lên GitHub Pages, Netlify hoặc phòng máy:
+1. **GitHub Pages / Netlify (khuyên dùng nối trực tiếp từ GitHub):**
+   - Đẩy đầy đủ mã nguồn lên GitHub Repository (gồm `index.html`, `giaovien.html`, `css/`, `js/`, `google-apps-script/`).
+   - **Nếu dùng GitHub Pages:** Bật **Settings → Pages** → chọn nhánh `main`.
+   - **Nếu dùng Netlify:** Vào **Add new site → Import an existing project → GitHub** (để **Build command** trống, **Publish directory** là `.` hoặc để mặc định); hoặc kéo thả cả thư mục dự án vào Netlify Drop. Khi cập nhật code lên GitHub, Netlify sẽ tự động cập nhật theo.
+2. **Link truy cập sau khi đưa lên Netlify / GitHub Pages:**
+   - **Học sinh:** Dùng link gốc (ví dụ `https://ten-trang.netlify.app/` hoặc `https://ten-tai-khoan.github.io/ten-repo/`).
+   - **Giáo viên:** Thêm `/giaovien.html` (trên Netlify hỗ trợ cả `/giaovien` nếu bật Pretty URLs), ví dụ `https://ten-trang.netlify.app/giaovien.html`.
+3. **Chia sẻ cho nhiều Giáo viên khác trong tổ dùng chung 1 trang web nhưng lưu về Google Drive riêng:**
+   - Giáo viên trong tổ mở trang `.../giaovien.html` → bấm mục **"☁️ Giáo viên khác trong tổ? Bấm để dùng Google Drive riêng"** ngay tại màn hình đăng nhập (hoặc vào **Tab 4. Kết nối Google Drive & Chia sẻ**) → dán URL Web App Apps Script (`/exec`) của mình.
+   - Sau đó sao chép **"Link trang Học sinh"** (có đuôi `?drive=...`) trong **Tab 4** để gửi cho học sinh lớp mình; kết quả và ảnh chụp của học sinh sẽ lưu về đúng Google Drive của Giáo viên đó.

@@ -2182,6 +2182,36 @@ kbd {
   text-align: left;
 }
 
+.auth-drive-switcher {
+  margin-top: 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: 10px;
+  background: #f8fafc;
+  text-align: left;
+  padding: 10px 14px;
+}
+
+.auth-drive-switcher summary {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.auth-drive-switcher-body {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-drive-switcher-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .teacher-topbar {
   display: flex;
   justify-content: space-between;

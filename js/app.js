@@ -282,7 +282,16 @@
     });
   }
 
-  /* ======================== TRẠNG THÁI GOOGLE DRIVE & CHUYỂN GIAO DIỆN ======================== */
+  /* ======================== NHẬN DIỆN TRANG & TRẠNG THÁI GOOGLE DRIVE ======================== */
+
+  function getAppPageRole() {
+    const attr = document.body ? document.body.getAttribute('data-app-page') : '';
+    if (attr === 'teacher' || attr === 'student') return attr;
+    if (document.getElementById('teacher-view') && !document.getElementById('student-view')) {
+      return 'teacher';
+    }
+    return 'student';
+  }
 
   function updateDriveBadge() {
     const badge = document.getElementById('drive-connection-badge');
@@ -291,44 +300,17 @@
     const cloud = window.StorageAPI.isCloudConnected();
 
     if (cloud) {
-      badge.className = 'drive-badge drive-badge-cloud';
-      text.textContent = 'Google Drive';
+      if (badge && text) {
+        badge.className = 'drive-badge drive-badge-cloud';
+        text.textContent = 'Google Drive';
+      }
       if (teacherAlert) teacherAlert.classList.add('hidden');
     } else {
-      badge.className = 'drive-badge drive-badge-local';
-      text.textContent = 'Cục bộ';
+      if (badge && text) {
+        badge.className = 'drive-badge drive-badge-local';
+        text.textContent = 'Cục bộ';
+      }
       if (teacherAlert && state.teacher.loggedIn) teacherAlert.classList.remove('hidden');
-    }
-  }
-
-  async function switchRoleView(targetRole) {
-    if (targetRole === state.activeView) return;
-
-    if (state.exam.active) {
-      const isPracticeActive = state.exam.mode === 'practice';
-      const ok = await askConfirm(
-        isPracticeActive ? 'Đang trong lượt Ôn tập!' : 'Đang trong giờ làm bài kiểm tra!',
-        isPracticeActive
-          ? 'Học sinh đang gõ dở bài ôn tập. Bạn có chắc chắn muốn thoát khỏi lượt ôn này để chuyển giao diện?'
-          : 'Học sinh đang làm bài thi dở dang. Nếu thoát lúc này, bài thi hiện tại sẽ bị hủy. Bạn có chắc chắn muốn chuyển giao diện?'
-      );
-      if (!ok) return;
-      stopExamTimer();
-      state.exam.active = false;
-      showStudentStage('student-login-stage');
-    }
-
-    state.activeView = targetRole;
-    document.getElementById('btn-switch-student').classList.toggle('active', targetRole === 'student');
-    document.getElementById('btn-switch-teacher').classList.toggle('active', targetRole === 'teacher');
-    document.getElementById('student-view').classList.toggle('active', targetRole === 'student');
-    document.getElementById('teacher-view').classList.toggle('active', targetRole === 'teacher');
-
-    if (targetRole === 'student') {
-      await loadPublicDataForStudent(false);
-    } else {
-      updateDriveBadge();
-      updateShareableStudentLink();
     }
   }
 
@@ -1669,7 +1651,7 @@
         'success',
         isCloud
           ? '✅ Đã lưu điểm (' + formatScore(payload.score) + '/' + formatScore(payload.maxScore) + ') và Kết quả thực hành của học sinh về Google Drive của Giáo viên!'
-          : '✅ Đã lưu Kết quả thực hành của học sinh! (Chế độ Cục bộ - Gắn link Apps Script ở mục Giáo viên để lưu lên Google Drive thật)',
+          : '✅ Đã lưu Kết quả thực hành của học sinh! (Chế độ lưu tạm trên trình duyệt)',
         'Tên của em (' + payload.studentName + ' - Lớp ' + payload.className + ') đã được khóa trong danh sách, không thể dự thi lại.'
       );
       showToast('Đã nộp bài và lưu Kết quả thực hành của học sinh thành công!', 'success');
@@ -1838,6 +1820,8 @@
     const defaults = (window.TYPING_EXAM_CONFIG || {}).DEFAULT_ROW_DRILLS || {};
 
     document.getElementById('cfg-school-name').value = cfg.schoolName || '';
+    const subtitleEl = document.getElementById('header-school-subtitle');
+    if (subtitleEl) subtitleEl.textContent = cfg.schoolName || 'Phòng Thực hành Tin học';
     document.getElementById('cfg-exam-title').value = cfg.examTitle || '';
     document.getElementById('cfg-enable-row-home').checked = cfg.enableRowHome !== false;
     document.getElementById('cfg-enable-row-top').checked = cfg.enableRowTop !== false;
@@ -2119,6 +2103,8 @@
       const res = await window.StorageAPI.saveExamConfig(state.teacher.password, newCfg);
       if (!res.ok) throw new Error(res.error || 'Lỗi lưu cấu hình.');
       state.teacher.config = newCfg;
+      const subtitleEl = document.getElementById('header-school-subtitle');
+      if (subtitleEl) subtitleEl.textContent = newCfg.schoolName || 'Phòng Thực hành Tin học';
       showToast(res.message || 'Đã lưu thiết lập đề kiểm tra 2 phần!', 'success');
     } catch (err) {
       showToast('Lỗi: ' + (err.message || err), 'error');
@@ -2703,25 +2689,107 @@
     showToast('Đã xuất file bảng điểm Excel (.CSV) thành công!', 'success');
   }
 
-  /* ------------------------ TAB 4: KẾT NỐI GOOGLE DRIVE & CÀI ĐẶT ------------------------ */
+  /* ------------------------ TAB 4: KẾT NỐI GOOGLE DRIVE & CHIA SẺ ------------------------ */
+
+  function getStudentPageBaseUrl() {
+    const raw = window.location.href.split('?')[0].split('#')[0];
+    if (/\/giaovien(?:\.html|\/)?$/i.test(raw)) {
+      if (window.location.protocol === 'file:') {
+        return raw.replace(/giaovien(?:\.html|\/)?$/i, 'index.html');
+      }
+      return raw.replace(/giaovien(?:\.html|\/)?$/i, '');
+    }
+    if (window.location.protocol !== 'file:' && /\/index\.html$/i.test(raw)) {
+      return raw.replace(/index\.html$/i, '');
+    }
+    return raw;
+  }
+
+  function syncLoginDriveSwitcherUI() {
+    const activeUrl = window.StorageAPI.getScriptUrl();
+    const defaultCfgUrl = ((window.TYPING_EXAM_CONFIG || {}).GOOGLE_SCRIPT_URL || '').trim();
+    const loginInput = document.getElementById('login-gas-url-input');
+    const noteEl = document.getElementById('login-drive-current-note');
+    if (loginInput) loginInput.value = activeUrl;
+    if (noteEl) {
+      if (window.StorageAPI.isValidGasUrl(activeUrl)) {
+        const isCustom = Boolean(defaultCfgUrl && activeUrl !== defaultCfgUrl);
+        noteEl.textContent = isCustom
+          ? '✅ Đang kết nối Drive riêng của Thầy/Cô trên trình duyệt này.'
+          : '✅ Đang sử dụng Google Drive mặc định của trang.';
+      } else {
+        noteEl.textContent = 'ℹ️ Hiện chưa gắn URL Apps Script (đang dùng chế độ cục bộ trên trình duyệt).';
+      }
+    }
+  }
 
   function initDriveSetupTab() {
-    document.getElementById('gas-url-input').value = window.StorageAPI.getScriptUrl();
-    document.getElementById('gas-code-display').value = window.GAS_CODE_TEMPLATE || '';
+    const gasInput = document.getElementById('gas-url-input');
+    const codeDisplay = document.getElementById('gas-code-display');
+    if (gasInput) gasInput.value = window.StorageAPI.getScriptUrl();
+    if (codeDisplay) codeDisplay.value = window.GAS_CODE_TEMPLATE || '';
+    syncLoginDriveSwitcherUI();
     updateShareableStudentLink();
   }
 
   function updateShareableStudentLink() {
     const url = window.StorageAPI.getScriptUrl();
     const shareInput = document.getElementById('shareable-student-link');
-    if (!shareInput) return;
+    const previewLink = document.getElementById('link-preview-student-page');
+    const studentBase = getStudentPageBaseUrl();
+    const defaultCfgUrl = ((window.TYPING_EXAM_CONFIG || {}).GOOGLE_SCRIPT_URL || '').trim();
 
     if (window.StorageAPI.isValidGasUrl(url)) {
-      const base = window.location.href.split('?')[0].split('#')[0];
-      shareInput.value = base + '?drive=' + encodeURIComponent(url);
+      const studentLink = studentBase + '?drive=' + encodeURIComponent(url);
+      if (shareInput) shareInput.value = studentLink;
+      if (previewLink) {
+        previewLink.href = (url !== defaultCfgUrl) ? studentLink : studentBase;
+      }
     } else {
-      shareInput.value = '';
+      if (shareInput) shareInput.value = '';
+      if (previewLink) previewLink.href = studentBase;
     }
+  }
+
+  async function handleSwitchDriveAtLogin(candidateUrl) {
+    const candidate = String(candidateUrl || '').trim();
+    if (!window.StorageAPI.isValidGasUrl(candidate)) {
+      showToast('URL không hợp lệ. URL chuẩn phải bắt đầu bằng https://script.google.com/macros/s/... và kết thúc bằng /exec', 'error');
+      return;
+    }
+    const btn = document.getElementById('btn-login-use-custom-gas');
+    const oldText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang kiểm tra...';
+    }
+    try {
+      const ping = await window.StorageAPI.pingUrl(candidate);
+      if (!ping.ok) throw new Error(ping.error || 'Kết nối thất bại.');
+      window.StorageAPI.setScriptUrl(candidate);
+      initDriveSetupTab();
+      updateDriveBadge();
+      showToast('Đã chuyển sang Google Drive riêng! Hãy nhập mật khẩu của Sheet này để đăng nhập.', 'success');
+    } catch (err) {
+      showToast('Không kết nối được Drive này: ' + (err.message || err), 'error');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+    }
+  }
+
+  function handleResetDriveAtLogin() {
+    window.StorageAPI.setScriptUrl('');
+    initDriveSetupTab();
+    updateDriveBadge();
+    showToast(
+      window.StorageAPI.isCloudConnected()
+        ? 'Đã quay về Google Drive mặc định của trang.'
+        : 'Đã xóa URL Drive tùy chỉnh.',
+      'info'
+    );
   }
 
   async function handleConnectGasUrl() {
@@ -2747,6 +2815,7 @@
 
       window.StorageAPI.setScriptUrl(candidate);
       updateDriveBadge();
+      syncLoginDriveSwitcherUI();
       updateShareableStudentLink();
 
       resultBox.className = 'connection-result-box connection-ok';
@@ -2789,18 +2858,28 @@
   }
 
   async function handleDisconnectGas() {
+    const defaultCfgUrl = ((window.TYPING_EXAM_CONFIG || {}).GOOGLE_SCRIPT_URL || '').trim();
+    const hasDefaultCfg = window.StorageAPI.isValidGasUrl(defaultCfgUrl);
     const ok = await askConfirm(
-      'Ngắt kết nối Google Drive trên trình duyệt này?',
-      'Ứng dụng sẽ tạm chuyển về chế độ lưu trữ cục bộ (dữ liệu thật trên Google Drive của bạn vẫn an toàn nguyên vẹn).'
+      hasDefaultCfg ? 'Quay về Google Drive mặc định?' : 'Ngắt kết nối Google Drive trên trình duyệt này?',
+      hasDefaultCfg
+        ? 'Ứng dụng sẽ xóa cấu hình Drive tùy chỉnh trên trình duyệt này và quay về Google Drive mặc định trong hệ thống.'
+        : 'Ứng dụng sẽ tạm chuyển về chế độ lưu trữ cục bộ (dữ liệu thật trên Google Drive của bạn vẫn an toàn nguyên vẹn).'
     );
     if (!ok) return;
     window.StorageAPI.setScriptUrl('');
-    document.getElementById('gas-url-input').value = '';
+    document.getElementById('gas-url-input').value = window.StorageAPI.getScriptUrl();
     document.getElementById('gas-test-result').classList.add('hidden');
+    syncLoginDriveSwitcherUI();
     updateDriveBadge();
     updateShareableStudentLink();
     await loadTeacherDashboardData(false);
-    showToast('Đã chuyển sang chế độ cục bộ.', 'info');
+    showToast(
+      window.StorageAPI.isCloudConnected()
+        ? 'Đã quay về Google Drive mặc định.'
+        : 'Đã chuyển sang chế độ cục bộ.',
+      'info'
+    );
   }
 
   async function handleChangeTeacherPassword() {
@@ -2824,14 +2903,7 @@
 
   /* ======================== GẮN SỰ KIỆN BÀN PHÍM & GIAO DIỆN ======================== */
 
-  function bindAllEvents() {
-    document.getElementById('btn-switch-student').addEventListener('click', function () {
-      switchRoleView('student');
-    });
-    document.getElementById('btn-switch-teacher').addEventListener('click', function () {
-      switchRoleView('teacher');
-    });
-
+  function bindStudentEvents() {
     document.getElementById('btn-mode-exam').addEventListener('click', function () {
       setStudentMode('exam');
     });
@@ -2957,9 +3029,24 @@
       showStudentStage('student-login-stage');
       await loadPublicDataForStudent(false);
     });
+  }
 
-    // Giáo viên: Đăng nhập & điều hướng Tab
+  function bindTeacherEvents() {
+    // Giáo viên: Đăng nhập, đổi Drive trước khi đăng nhập & điều hướng Tab
     document.getElementById('teacher-login-form').addEventListener('submit', handleTeacherLogin);
+
+    const btnLoginUseCustomGas = document.getElementById('btn-login-use-custom-gas');
+    if (btnLoginUseCustomGas) {
+      btnLoginUseCustomGas.addEventListener('click', function () {
+        const input = document.getElementById('login-gas-url-input');
+        handleSwitchDriveAtLogin(input ? input.value : '');
+      });
+    }
+    const btnLoginResetGas = document.getElementById('btn-login-reset-default-gas');
+    if (btnLoginResetGas) {
+      btnLoginResetGas.addEventListener('click', handleResetDriveAtLogin);
+    }
+
     document.getElementById('btn-teacher-logout').addEventListener('click', handleTeacherLogout);
     document.getElementById('btn-teacher-reload').addEventListener('click', function () {
       loadTeacherDashboardData(true);
@@ -3090,7 +3177,7 @@
         showToast('Hãy kết nối URL Google Apps Script trước để tạo link chia sẻ!', 'error');
         return;
       }
-      copyToClipboard(linkVal, 'Đã sao chép đường link làm bài cho máy Học sinh!');
+      copyToClipboard(linkVal, 'Đã sao chép đường link trang Học sinh!');
     });
   }
 
@@ -3118,12 +3205,29 @@
 
   /* ======================== KHỞI CHẠY ỨNG DỤNG ======================== */
 
-  document.addEventListener('DOMContentLoaded', function () {
-    window.VirtualKeyboard.init('virtual-keyboard', 'vk-char-guide');
-    initSamplePassagesDropdown();
-    initPracticeControls();
-    initDriveSetupTab();
-    bindAllEvents();
-    loadPublicDataForStudent(false);
+  document.addEventListener('DOMContentLoaded', async function () {
+    const pageRole = getAppPageRole();
+    state.activeView = pageRole;
+
+    if (pageRole === 'teacher') {
+      initSamplePassagesDropdown();
+      initDriveSetupTab();
+      updateDriveBadge();
+      bindTeacherEvents();
+      try {
+        const pub = await window.StorageAPI.getPublicData();
+        const subtitleEl = document.getElementById('header-school-subtitle');
+        if (subtitleEl && pub && pub.config && pub.config.schoolName) {
+          subtitleEl.textContent = pub.config.schoolName;
+        }
+      } catch (ignore) {}
+    } else {
+      if (window.VirtualKeyboard) {
+        window.VirtualKeyboard.init('virtual-keyboard', 'vk-char-guide');
+      }
+      initPracticeControls();
+      bindStudentEvents();
+      await loadPublicDataForStudent(false);
+    }
   });
 })();
