@@ -7,9 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css" />
-  <!-- Thư viện html2canvas chụp ảnh Kết quả thực hành của học sinh (kèm bộ vẽ Canvas dự phòng nội bộ) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
+  <link rel="stylesheet" href="css/styles.css?v=20261228b" />
 </head>
 <body data-app-page="student">
   <!-- Thanh tiêu đề mô phỏng cửa sổ phần mềm máy tính (Giao diện Học sinh thuần túy) -->
@@ -328,7 +326,7 @@
               </div>
               <div class="vchip vchip-red">
                 <span class="vchip-badge">🔴</span>
-                <strong>Sai -0.1đ</strong>
+                <strong id="brief-penalty-chip">Sai -0.1đ</strong>
               </div>
               <div class="vchip vchip-amber">
                 <span class="vchip-badge">🛡️</span>
@@ -417,6 +415,14 @@
           <button type="button" id="btn-dismiss-unikey-warn" class="btn btn-sm btn-outline">Đã hiểu</button>
         </div>
 
+        <!-- Cảnh báo khi đèn Caps Lock đang bật -->
+        <div id="capslock-warning-banner" class="unikey-alert hidden">
+          <div>
+            <strong>⚠️ Phím Caps Lock đang BẬT!</strong>
+            <span>Em nhấn phím <kbd>Caps Lock</kbd> một lần để tắt chữ IN HOA nhé.</span>
+          </div>
+        </div>
+
         <!-- Vùng hiển thị đoạn văn từng ký tự -->
         <div id="typing-arena-card" class="card typing-arena-card" tabindex="0">
           <div class="arena-top-bar">
@@ -428,7 +434,7 @@
             <span class="arena-legend">
               <span class="legend-item"><i class="lg-dot lg-current"></i> Đang gõ</span>
               <span class="legend-item"><i class="lg-dot lg-correct"></i> Đúng</span>
-              <span class="legend-item"><i class="lg-dot lg-wrong"></i> Sai (-0.1đ)</span>
+              <span class="legend-item"><i class="lg-dot lg-wrong"></i> <span id="arena-legend-wrong">Sai (-0.1đ)</span></span>
             </span>
           </div>
 
@@ -642,10 +648,11 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- SCRIPTS -->
-  <script src="js/config.js"></script>
-  <script src="js/storage-api.js"></script>
-  <script src="js/keyboard.js"></script>
-  <script src="js/proof-capture.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/config.js?v=20261228b"></script>
+  <script src="js/storage-api.js?v=20261228b"></script>
+  <script src="js/keyboard.js?v=20261228b"></script>
+  <script src="js/proof-capture.js?v=20261228b"></script>
+  <script src="js/submit-queue.js?v=20261228b"></script>
+  <script src="js/app.js?v=20261228b"></script>
 </body>
 </html>

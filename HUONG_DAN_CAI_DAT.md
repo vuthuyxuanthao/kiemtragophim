@@ -48,7 +48,8 @@ Trang web mô phỏng phần mềm kiểm tra kỹ năng gõ bàn phím 10 ngón
 7. Sao chép **URL ứng dụng web** (có dạng `https://script.google.com/macros/s/AKfycb.../exec`).
 
 > **Lưu ý khi cập nhật mã `Code.gs` mới trên Apps Script đã tạo trước đó:**
-> Vào **Triển khai (Deploy)** → **Quản lý các tùy chọn triển khai (Manage deployments)** → Bấm biểu tượng bút chì ✏️ → Chọn **Phiên bản mới (New version)** → **Triển khai**.
+> Dán đè toàn bộ mã mới, nhấn **Ctrl + S**, rồi vào **Triển khai (Deploy)** → **Quản lý các tùy chọn triển khai (Manage deployments)** → Bấm biểu tượng bút chì ✏️ → Chọn **Phiên bản mới (New version)** → **Triển khai**. Link `/exec` giữ nguyên, điểm và danh sách lớp cũ không bị mất.
+> Nếu quên bước này, trang Giáo viên sẽ hiện cảnh báo "Mã Code.gs đang chạy trên Google là bản cũ" và học sinh chưa vào thi được.
 
 ---
 
@@ -69,3 +70,45 @@ Phần mềm được tách làm **2 trang độc lập hoàn toàn**:
 3. **Chia sẻ cho nhiều Giáo viên khác trong tổ dùng chung 1 trang web nhưng lưu về Google Drive riêng:**
    - Giáo viên trong tổ mở trang `.../giaovien.html` → bấm mục **"☁️ Giáo viên khác trong tổ? Bấm để dùng Google Drive riêng"** ngay tại màn hình đăng nhập (hoặc vào **Tab 4. Kết nối Google Drive & Chia sẻ**) → dán URL Web App Apps Script (`/exec`) của mình.
    - Sau đó sao chép **"Link trang Học sinh"** (có đuôi `?drive=...`) trong **Tab 4** để gửi cho học sinh lớp mình; kết quả và ảnh chụp của học sinh sẽ lưu về đúng Google Drive của Giáo viên đó.
+
+---
+
+## 4. Tổ chức thi cho phòng máy 40 học sinh
+
+### Trước ngày thi
+1. Cập nhật `Code.gs` theo mục 2 và đưa toàn bộ thư mục web mới lên GitHub/Netlify.
+2. Trang Giáo viên → **Tab 2**: tạo lớp, bấm **Dán danh sách từ Excel/Word**, rồi **Lưu danh sách**. Hai em trùng họ tên được tự thêm số, ví dụ `Nguyễn Gia Bảo (2)`; nhớ dặn em nào chọn tên nào.
+   - Sửa tên lớp: chọn lớp → **✏️ Đổi tên lớp** → nhập tên mới → **Lưu tên mới**. Điểm và thư mục ảnh đi theo tên mới (ảnh đã lưu trước đó vẫn mang tên lớp cũ trong tên file). Nên đổi khi không có em nào đang thi.
+3. **Tab 1**: soạn đề, đặt thời gian, rồi **Lưu thiết lập**.
+4. Thi thử trên 2–3 máy với một lớp tên `Thử`: nộp bài, mở thư mục Drive xem có ảnh chưa. Xong thì xóa lớp `Thử` và kết quả của lớp đó.
+
+### Trong giờ thi
+1. **Tab 1**: bật **chế độ Kiểm tra**, tick đúng lớp, tắt **Ôn tập**, rồi **Lưu thiết lập**.
+2. Cả lớp mở link trang Học sinh, chọn lớp, chọn tên, bấm **Bắt đầu thi**.
+3. Làm xong, điểm được ghi trước, ảnh lên Drive sau. Khi 40 máy nộp cùng lúc, Google phải xử lý lần lượt nên có thể mất vài phút. Máy nào phải chờ sẽ **tự gửi lại**, học sinh không cần bấm gì.
+4. **Chỉ tắt máy khi màn hình báo "✅ Đã lưu điểm và ảnh..."**
+
+### Khi gặp sự cố
+| Tình huống | Cách xử lý |
+| --- | --- |
+| Máy treo, lỡ tắt trang hoặc F5 giữa chừng | Mở lại trang trên **đúng máy đó**, chọn **Làm tiếp**. Bài và thời gian còn lại được giữ nguyên (trong 3 giờ). |
+| Mất mạng lúc nộp | Để nguyên trang web. Có mạng lại là bài tự gửi. Nếu lỡ tắt máy, mở lại trang trên đúng máy đó. |
+| Phòng máy có phần mềm đóng băng ổ đĩa (Deep Freeze...) | **Không khởi động lại máy** khi bài chưa gửi xong, vì khởi động lại sẽ xóa bài đang cất trên máy. |
+| Có điểm nhưng thiếu ảnh | **Tab 3** → bấm **Bổ sung ... ảnh còn thiếu lên Drive**. |
+| Cần cho một em thi lại | **Tab 3** → **Cho thi lại** (ảnh cũ được chuyển vào thùng rác Drive). |
+
+### Ảnh minh chứng nằm ở đâu?
+Google Drive của Giáo viên → thư mục **Ket Qua Thuc Hanh Go Ban Phim** → **Lop_...** → mỗi em một file, ví dụ `KetQuaThucHanh_4_1_Nguyen_Gia_Bao_4_5d_20261228_150355.png`. Ảnh ở chế độ riêng tư, chỉ tài khoản của Giáo viên mở được; muốn gửi cho người khác thì chia sẻ thư mục trên Drive.
+
+---
+
+## 5. Đề riêng cho học sinh hòa nhập (thi cùng lúc với lớp)
+
+1. **Tab 1** → khung tím **ĐỀ HÒA NHẬP**: chọn hàng phím, bài gõ ngắn, thời gian và mức trừ điểm riêng → **Lưu thiết lập**.
+2. **Tab 2** → ở dòng của em đó, đổi cột **Loại đề** thành **Đề hòa nhập** → **Lưu danh sách**.
+3. Vào giờ thi, em chọn tên như các bạn và tự động nhận đề riêng. Màn hình của em **không hiện chữ "hòa nhập"**.
+4. Bảng điểm, file Excel và tên file ảnh (`..._HoaNhap.png`) có đánh dấu để Giáo viên phân biệt. Điểm tối đa dùng chung với đề của lớp.
+
+> **Lưu ý khi soạn đề ngắn:** mỗi ký tự bỏ trống chỉ bị trừ theo mức đã đặt, nên đề quá ngắn thì em không gõ gì vẫn có điểm. Khung ĐỀ HÒA NHẬP có dòng báo trước số điểm này để Thầy/Cô chỉnh mức trừ.
+
+Hiện có một đề hòa nhập dùng chung cho mọi em được đánh dấu.

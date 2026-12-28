@@ -38,8 +38,10 @@
       timeLimitEnabled: true,
       timeLimitSeconds: 300,
       elapsedSeconds: 0,
-      lastSubmissionPayload: null,
-      uploadSucceeded: false
+      submissionId: '',
+      examType: 'main',
+      cfg: null,
+      lastSubmission: null
     },
     teacher: {
       loggedIn: false,
@@ -49,6 +51,7 @@
       results: [],
       selectedClassName: '',
       rosterDirty: false,
+      savedClassNames: [],
       spreadsheetUrl: '',
       driveFolderUrl: ''
     }
@@ -137,6 +140,30 @@
     });
   }
 
+  /* ======================== ĐỀ CHUNG & ĐỀ HÒA NHẬP ======================== */
+
+  function getAltExamSettings(cfg) {
+    return Object.assign({}, (window.TYPING_EXAM_CONFIG || {}).DEFAULT_ALT_EXAM_SETTINGS, (cfg || {}).altExam || {});
+  }
+
+  /** Trả về cấu hình đề thực tế của 1 học sinh: em học hòa nhập dùng nội dung, thời gian & mức trừ lỗi riêng. */
+  function resolveExamConfig(cfg, examType) {
+    return examType === 'alt' ? Object.assign({}, cfg, getAltExamSettings(cfg)) : cfg;
+  }
+
+  function findStudentInPublicData(className, studentName) {
+    const cls = (state.publicData.classes || []).find(function (c) { return c.className === className; });
+    return (cls && (cls.students || []).find(function (s) { return s.name === studentName; })) || null;
+  }
+
+  function getSelectedStudentExamConfig() {
+    const stu = findStudentInPublicData(
+      document.getElementById('student-class-select').value,
+      document.getElementById('student-name-select').value
+    );
+    return resolveExamConfig(state.publicData.config || {}, stu ? stu.examType : 'main');
+  }
+
   function getSelectedPracticePassageText(cfg) {
     const sel = document.getElementById('practice-passage-select');
     const val = sel ? sel.value : '__TEACHER__';
@@ -191,8 +218,8 @@
     return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
   }
 
-  function getErrorPenaltyPerChar() {
-    return Number((window.TYPING_EXAM_CONFIG || {}).ERROR_PENALTY_PER_CHAR) || 0.1;
+  function getErrorPenaltyPerChar(cfg) {
+    return Number((cfg || {}).errorPenaltyPerChar) || Number((window.TYPING_EXAM_CONFIG || {}).ERROR_PENALTY_PER_CHAR) || 0.1;
   }
 
   function floorToHalf(n) {
@@ -258,20 +285,26 @@
     }, 3600);
   }
 
-  function askConfirm(title, message) {
+  let dismissOpenConfirm = null;
+
+  function askConfirm(title, message, labels) {
+    if (dismissOpenConfirm) dismissOpenConfirm();
     return new Promise(function (resolve) {
       const modal = document.getElementById('confirm-modal');
       document.getElementById('confirm-modal-title').textContent = title || 'Xác nhận';
       document.getElementById('confirm-modal-message').textContent = message || '';
-      modal.classList.remove('hidden');
 
       const btnOk = document.getElementById('btn-confirm-ok');
       const btnCancel = document.getElementById('btn-confirm-cancel');
+      btnOk.textContent = (labels && labels.ok) || 'Đồng ý';
+      btnCancel.textContent = (labels && labels.cancel) || 'Hủy bỏ';
+      modal.classList.remove('hidden');
 
       function cleanup(ans) {
         modal.classList.add('hidden');
         btnOk.removeEventListener('click', onOk);
         btnCancel.removeEventListener('click', onCancel);
+        dismissOpenConfirm = null;
         resolve(ans);
       }
       function onOk() { cleanup(true); }
@@ -279,7 +312,12 @@
 
       btnOk.addEventListener('click', onOk);
       btnCancel.addEventListener('click', onCancel);
+      dismissOpenConfirm = onCancel;
     });
+  }
+
+  function formatPassageTitle(p) {
+    return p.title + ' (' + toUnaccentedPassage(p.text).length + ' ký tự)';
   }
 
   /* ======================== NHẬN DIỆN TRANG & TRẠNG THÁI GOOGLE DRIVE ======================== */
@@ -333,7 +371,7 @@
     presets.forEach(function (p) {
       const opt = document.createElement('option');
       opt.value = p.id;
-      opt.textContent = p.title;
+      opt.textContent = formatPassageTitle(p);
       sel.appendChild(opt);
     });
     const noneOpt = document.createElement('option');
@@ -504,8 +542,8 @@
   }
 
   function renderExamBriefing() {
-    const cfg = state.publicData.config || {};
     const isPractice = state.studentMode === 'practice';
+    const cfg = isPractice ? (state.publicData.config || {}) : getSelectedStudentExamConfig();
     const sections = isPractice ? buildPracticeSectionsFromUI(cfg) : buildExamSectionsFromConfig(cfg);
     let p1Chars = 0;
     let p2Chars = 0;
@@ -515,6 +553,8 @@
     });
     const totalChars = p1Chars + p2Chars;
 
+    document.getElementById('brief-penalty-chip').textContent =
+      'Sai -' + formatScore(getErrorPenaltyPerChar(isPractice ? null : cfg)) + 'đ';
     document.getElementById('header-school-subtitle').textContent = cfg.schoolName || 'Phòng Thực hành Tin học';
     document.getElementById('brief-step-pill').textContent = isPractice
       ? '🎯 ÔN TẬP • KHÔNG LƯU DRIVE'
@@ -680,6 +720,7 @@
           nameSelect.value = stu.name;
           syncSelectedStudentChip();
           updateStartExamButtonState();
+          renderExamBriefing();
         });
       }
 
@@ -707,7 +748,7 @@
     const cfg = state.publicData.config || {};
     const cls = document.getElementById('student-class-select').value;
     const stuName = document.getElementById('student-name-select').value;
-    const sections = buildExamSectionsFromConfig(cfg);
+    const sections = buildExamSectionsFromConfig(getSelectedStudentExamConfig());
 
     let eligible = Boolean(cls && stuName && sections.length > 0 && isClassAllowedForExam(cls, cfg));
     if (eligible) {
@@ -737,6 +778,11 @@
       const freshData = await window.StorageAPI.getPublicData();
       state.publicData = freshData;
       const cfg = freshData.config || {};
+
+      if (window.StorageAPI.isBackendOutdated(freshData)) {
+        showToast('Chưa thể thi: Thầy/Cô cần triển khai lại mã Code.gs phiên bản mới trên Google Apps Script.', 'error');
+        return;
+      }
 
       if (cfg.allowExamMode !== true) {
         syncAccessModesUI();
@@ -769,7 +815,16 @@
         return;
       }
 
-      const sections = buildExamSectionsFromConfig(cfg);
+      const waiting = window.SubmitQueue.findByStudent(className, studentName);
+      if (waiting) {
+        window.SubmitQueue.run(waiting.id);
+        showToast('Bài thi của em ' + studentName + ' đã làm xong và đang được gửi lên Drive, không cần thi lại.', 'info');
+        return;
+      }
+
+      const examType = stuObj.examType === 'alt' ? 'alt' : 'main';
+      const examCfg = resolveExamConfig(cfg, examType);
+      const sections = buildExamSectionsFromConfig(examCfg);
       if (sections.length === 0) {
         showToast('Giáo viên chưa thiết lập nội dung bài kiểm tra.', 'error');
         return;
@@ -779,10 +834,11 @@
         mode: 'exam',
         className: className,
         studentName: studentName,
+        examType: examType,
         sections: sections,
-        cfg: cfg,
-        timeLimitEnabled: cfg.timeLimitEnabled !== false,
-        timeLimitSeconds: Math.max(15, Number(cfg.timeLimitSeconds) || 300),
+        cfg: examCfg,
+        timeLimitEnabled: examCfg.timeLimitEnabled !== false,
+        timeLimitSeconds: Math.max(15, Number(examCfg.timeLimitSeconds) || 300),
         showVirtualKeyboard: cfg.showVirtualKeyboard !== false,
         showFingerHint: cfg.showFingerHint !== false
       });
@@ -848,6 +904,69 @@
     showToast('🔄 Đã làm mới lượt Ôn tập! Bắt đầu gõ ngay.', 'info');
   }
 
+  /* ---------- Lưu tạm bài đang thi để F5 / mất điện vẫn làm tiếp được ---------- */
+
+  const LS_KEY_EXAM_DRAFT = 'typing_exam_draft_v1';
+  const DRAFT_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+
+  function clearExamDraft() {
+    try { localStorage.removeItem(LS_KEY_EXAM_DRAFT); } catch (ignore) {}
+  }
+
+  function saveExamDraft() {
+    const ex = state.exam;
+    if (!ex.active || ex.mode !== 'exam') return;
+    const errorIndexes = [];
+    ex.records.forEach(function (r, i) { if (r.hadError) errorIndexes.push(i); });
+    ex.draftSavedAtMs = Date.now();
+    try {
+      localStorage.setItem(LS_KEY_EXAM_DRAFT, JSON.stringify({
+        gasUrl: window.StorageAPI.getScriptUrl(),
+        savedAtMs: ex.draftSavedAtMs,
+        elapsedMs: Date.now() - ex.startedAtMs,
+        submissionId: ex.submissionId,
+        currentIndex: ex.currentIndex,
+        errorIndexes: errorIndexes,
+        wrongCharHits: ex.wrongCharHits,
+        launchOptions: ex.launchOptions
+      }));
+    } catch (ignore) {}
+  }
+
+  function loadExamDraft() {
+    try {
+      const d = JSON.parse(localStorage.getItem(LS_KEY_EXAM_DRAFT) || 'null');
+      if (d && d.launchOptions && d.gasUrl === window.StorageAPI.getScriptUrl() &&
+          Date.now() - d.savedAtMs < DRAFT_MAX_AGE_MS) {
+        return d;
+      }
+    } catch (ignore) {}
+    return null;
+  }
+
+  async function offerResumeExamDraft() {
+    const draft = loadExamDraft();
+    if (!draft) {
+      clearExamDraft();
+      return;
+    }
+    const opts = draft.launchOptions;
+    const stu = findStudentInPublicData(opts.className, opts.studentName);
+    if ((stu && stu.hasTested) || window.SubmitQueue.findByStudent(opts.className, opts.studentName)) {
+      clearExamDraft();
+      return;
+    }
+    const total = opts.sections.reduce(function (sum, sec) { return sum + sec.text.length; }, 0);
+    const ok = await askConfirm(
+      'Máy này có bài thi đang làm dở',
+      'Bài của em ' + opts.studentName + ' (Lớp ' + opts.className + '), đã gõ ' + draft.currentIndex + '/' + total +
+        ' ký tự. Đồng hồ sẽ chạy tiếp từ lúc bị gián đoạn.',
+      { ok: '▶️ Làm tiếp', cancel: 'Bỏ bài này' }
+    );
+    if (ok) launchTypingSession(Object.assign({}, opts, { resume: draft }));
+    else clearExamDraft();
+  }
+
   function launchTypingSession(opts) {
     stopExamTimer();
 
@@ -874,6 +993,15 @@
       });
     });
 
+    const resume = opts.resume || null;
+    if (resume) {
+      records.forEach(function (rec, i) { rec.completed = i < resume.currentIndex; });
+      resume.errorIndexes.forEach(function (i) { if (records[i]) records[i].hadError = true; });
+      records.forEach(function (rec) {
+        rec.status = rec.hadError ? 'wrong' : (rec.completed ? 'correct' : 'untyped');
+      });
+    }
+
     state.exam = {
       active: true,
       mode: mode,
@@ -881,17 +1009,23 @@
       studentName: opts.studentName || 'Học sinh',
       sections: sections,
       records: records,
-      wrongCharHits: {},
+      wrongCharHits: resume ? (resume.wrongCharHits || {}) : {},
       practiceSnapshot: isPractice ? opts : null,
-      currentIndex: 0,
-      startedAtMs: Date.now(),
+      launchOptions: Object.assign({}, opts, { resume: undefined }),
+      currentIndex: resume ? resume.currentIndex : 0,
+      startedAtMs: Date.now() - (resume ? resume.elapsedMs : 0),
       timerId: null,
       timeLimitEnabled: Boolean(opts.timeLimitEnabled),
       timeLimitSeconds: Math.max(15, Number(opts.timeLimitSeconds) || 300),
       elapsedSeconds: 0,
-      lastSubmissionPayload: null,
-      uploadSucceeded: false
+      submissionId: resume
+        ? resume.submissionId
+        : ('TH' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)).toUpperCase(),
+      examType: opts.examType === 'alt' ? 'alt' : 'main',
+      cfg: cfg,
+      lastSubmission: null
     };
+    saveExamDraft();
 
     document.getElementById('exam-hud-student').textContent = state.exam.studentName;
     document.getElementById('exam-hud-class').textContent = isPractice ? 'Tự do Ôn tập' : ('Lớp ' + state.exam.className);
@@ -910,6 +1044,8 @@
     document.getElementById('btn-submit-early').textContent = isPractice ? '🏁 Kết thúc ôn' : '📤 Nộp bài';
 
     document.getElementById('unikey-warning-banner').classList.add('hidden');
+    document.getElementById('arena-legend-wrong').textContent =
+      'Sai (-' + formatScore(getErrorPenaltyPerChar(isPractice ? null : cfg)) + 'đ)';
 
     // Ẩn/Hiện bàn phím ảo theo thiết lập
     const vkCard = document.getElementById('virtual-keyboard-container');
@@ -996,7 +1132,10 @@
         const sp = document.createElement('span');
         const isSpace = ch === ' ';
         sp.id = 'exam-char-' + idx;
-        sp.className = 'exam-char' + (isSpace ? ' char-space' : '') + (idx === 0 ? ' char-current' : '');
+        const rec = records[idx];
+        sp.className = 'exam-char' + (isSpace ? ' char-space' : '') +
+          (rec.hadError ? ' char-wrong' : (rec.completed ? ' char-correct' : '')) +
+          (idx === state.exam.currentIndex ? ' char-current' : '');
         // Ký hiệu khoảng cách để trống hoàn toàn, không để dấu chấm hay ký tự đặc biệt
         sp.textContent = isSpace ? '\u00A0' : ch;
         wordGroup.appendChild(sp);
@@ -1018,6 +1157,11 @@
     });
 
     passageEl.scrollTop = 0;
+  }
+
+  function updateCapsLockWarning(e) {
+    if (typeof e.getModifierState !== 'function') return;
+    document.getElementById('capslock-warning-banner').classList.toggle('hidden', !e.getModifierState('CapsLock'));
   }
 
   function updateCurrentTargetAndStepper() {
@@ -1114,6 +1258,7 @@
       feedbackEl.className = 'match-pill match-err';
       feedbackEl.textContent = '✕ Sai "' + formatCharLabel(typedChar) + '" → gõ lại "' + formatCharLabel(targetChar) + '"';
 
+      saveExamDraft();
       refreshLiveHud();
       return;
     }
@@ -1164,6 +1309,7 @@
       autoScrollPassageToChar(nextEl);
     }
 
+    saveExamDraft();
     updateCurrentTargetAndStepper();
     refreshLiveHud();
   }
@@ -1200,6 +1346,7 @@
       timerEl.classList.remove('timer-warning');
     }
 
+    if (Date.now() - (state.exam.draftSavedAtMs || 0) > 2000) saveExamDraft();
     updateLiveSpeedDisplay();
   }
 
@@ -1220,7 +1367,7 @@
    * - Tốc độ gõ (WPM): Chỉ hiển thị để tham khảo, không dùng để trừ điểm.
    */
   function computeExamMetrics() {
-    const cfg = state.publicData.config || {};
+    const cfg = state.exam.cfg || {};
     const maxScore = Number(cfg.maxScore) || 5;
     const totalChars = state.exam.records.length;
 
@@ -1280,7 +1427,7 @@
     const failedChars = wrongChars + untypedChars;
 
     // Không miễn lỗi: mỗi ký tự sai hoặc bỏ trống bị trừ 0.1 điểm
-    const PENALTY_PER_CHAR = getErrorPenaltyPerChar();
+    const PENALTY_PER_CHAR = getErrorPenaltyPerChar(state.exam.mode === 'practice' ? null : cfg);
     const rawDeduction = round2(failedChars * PENALTY_PER_CHAR);
     const rawScore = round2(Math.max(0, maxScore - rawDeduction));
     const flooredScore = floorToHalf(rawScore);
@@ -1409,13 +1556,14 @@
     state.exam.active = false;
     stopExamTimer();
     window.VirtualKeyboard.clearTargets();
+    if (dismissOpenConfirm) dismissOpenConfirm();
 
     if (reason === 'timeout') {
       showToast('⏰ Đã hết thời gian làm bài! Hệ thống tự động lưu Kết quả thực hành của học sinh.', 'info');
     }
 
     const metrics = computeExamMetrics();
-    const cfg = state.publicData.config || {};
+    const cfg = state.exam.cfg || {};
     const now = new Date();
     const receiptCode = 'TH-' + now.getTime().toString(36).toUpperCase();
 
@@ -1559,16 +1707,8 @@
     }
 
     document.getElementById('btn-back-to-login').textContent = '✅ Hoàn tất & Về màn hình chọn Học sinh';
-    setUploadBannerState('saving', 'Đang chụp Kết quả thực hành của học sinh và lưu về Google Drive của Giáo viên...', 'Vui lòng chờ trong giây lát.');
 
-    const compactCharDetails = state.exam.records.map(function (r) {
-      return {
-        p: r.sectionId,
-        t: r.target,
-        s: r.hadError ? 'w' : (r.completed ? 'c' : 'u')
-      };
-    });
-
+    const charDetails = window.ProofCapture.encodeCharDetails(state.exam.records);
     const summaryForCanvas = {
       schoolName: cfg.schoolName || 'PHÒNG THỰC HÀNH TIN HỌC',
       examTitle: cfg.examTitle || 'Kiểm tra thực hành Kỹ năng Gõ bàn phím 10 ngón',
@@ -1585,84 +1725,145 @@
       rawDeduction: metrics.rawDeduction,
       penaltyPerChar: metrics.penaltyPerChar,
       floorApplied: metrics.floorApplied,
-      meetsFloorThreshold: metrics.meetsFloorThreshold,
-      completionPercent: metrics.completionPercent,
-      errorPercent: metrics.errorPercent,
-      deductedScore: metrics.deductedScore,
       cpm: metrics.cpm,
       wpm: metrics.wpm,
       formulaExplain: formulaText,
       receiptCode: receiptCode,
-      charDetails: compactCharDetails
+      charDetails: charDetails
     };
 
-    const proofCardDom = document.getElementById('proof-capture-card');
-    const proofDataUrl = await window.ProofCapture.captureProofImage(proofCardDom, summaryForCanvas);
+    const submission = {
+      id: state.exam.submissionId,
+      gasUrl: window.StorageAPI.getScriptUrl(),
+      scoreSaved: false,
+      summary: summaryForCanvas,
+      payload: {
+        submissionId: state.exam.submissionId,
+        className: state.exam.className,
+        studentName: state.exam.studentName,
+        examType: state.exam.examType,
+        penaltyPerChar: metrics.penaltyPerChar,
+        score: metrics.score,
+        maxScore: metrics.maxScore,
+        totalChars: metrics.totalChars,
+        correctChars: metrics.correctChars,
+        wrongChars: metrics.wrongChars,
+        untypedChars: metrics.untypedChars,
+        errorPercent: metrics.errorPercent,
+        wpm: metrics.wpm,
+        cpm: metrics.cpm,
+        durationSeconds: metrics.durationSeconds,
+        charDetails: charDetails
+      }
+    };
+    state.exam.lastSubmission = submission;
 
+    // Cất bài vào hàng đợi TRƯỚC, rồi mới xóa bản làm dở: không có thời điểm nào bị mất bài
+    const isCloud = window.StorageAPI.isCloudConnected();
+    if (isCloud) {
+      window.SubmitQueue.add(submission);
+      clearExamDraft();
+    }
+
+    const proofDataUrl = window.ProofCapture.renderNativeCanvasProof(summaryForCanvas);
     document.getElementById('student-captured-img').src = proofDataUrl;
     const dlLink = document.getElementById('btn-download-student-proof');
     dlLink.href = proofDataUrl;
     dlLink.download = 'KetQuaThucHanh_' + state.exam.className + '_' + state.exam.studentName + '_' + formatScore(metrics.score) + 'd.png';
 
-    state.exam.lastSubmissionPayload = {
-      className: state.exam.className,
-      studentName: state.exam.studentName,
-      score: metrics.score,
-      maxScore: metrics.maxScore,
-      totalChars: metrics.totalChars,
-      correctChars: metrics.correctChars,
-      wrongChars: metrics.wrongChars,
-      untypedChars: metrics.untypedChars,
-      errorPercent: metrics.errorPercent,
-      wpm: metrics.wpm,
-      cpm: metrics.cpm,
-      durationSeconds: metrics.durationSeconds,
-      charDetails: compactCharDetails,
-      proofImageBase64: proofDataUrl
-    };
+    if (!isCloud) {
+      await saveSubmissionLocally(submission, proofDataUrl);
+      return;
+    }
 
-    await uploadCurrentSubmissionToDrive();
+    setUploadBannerState('saving', 'Đang nộp bài lên Google Drive của Giáo viên...', 'Em chờ trong giây lát, chưa tắt máy nhé.');
+    if (reason === 'timeout') {
+      // Hết giờ thì cả lớp nộp đúng cùng một giây -> giãn ngẫu nhiên vài giây cho đỡ nghẽn
+      await new Promise(function (r) { setTimeout(r, Math.random() * 4000); });
+    }
+    await uploadSubmissionToDrive(submission);
   }
 
-  async function uploadCurrentSubmissionToDrive() {
-    const payload = state.exam.lastSubmissionPayload;
-    if (!payload) return;
+  function isShowingSubmission(submission) {
+    return state.exam.submissionId === submission.id;
+  }
 
-    setUploadBannerState('saving', 'Đang lưu điểm và ảnh Kết quả thực hành của học sinh lên Google Drive của Giáo viên...', 'Vui lòng giữ kết nối mạng trong giây lát.');
+  async function uploadSubmissionToDrive(submission) {
+    const p = submission.payload;
+    const scoreText = formatScore(p.score) + '/' + formatScore(p.maxScore);
 
-    try {
-      const res = await window.StorageAPI.submitResult(payload);
-      if (!res.ok) {
-        if (res.alreadyTested) {
-          state.exam.uploadSucceeded = true;
-          setUploadBannerState('error', 'Không thể ghi đè: Học sinh này đã có điểm trên Google Drive!', res.error || '');
-          document.getElementById('btn-back-to-login').disabled = false;
-          document.getElementById('btn-retry-upload').classList.add('hidden');
-          return;
-        }
-        throw new Error(res.error || 'Lỗi không xác định khi lưu kết quả.');
-      }
+    const result = await window.SubmitQueue.run(submission.id, function (info) {
+      if (info.scoreSaved) markStudentTestedInMemory(p.className, p.studentName, p.score, p.maxScore);
+      if (!isShowingSubmission(submission)) return;
+      setUploadBannerState(
+        'saving',
+        info.scoreSaved
+          ? '✅ Đã lưu điểm (' + scoreText + '). Đang lưu ảnh minh chứng lên Google Drive...'
+          : 'Đang nộp bài lên Google Drive của Giáo viên...',
+        info.attempt > 0
+          ? 'Nhiều máy đang nộp cùng lúc, hệ thống tự gửi lại (lần ' + (info.attempt + 1) + '). Em không cần bấm gì, chưa tắt máy nhé.'
+          : 'Em chờ trong giây lát, chưa tắt máy nhé.'
+      );
+      // Điểm đã an toàn: cho bạn kế tiếp dùng máy, ảnh vẫn tiếp tục được gửi ngầm
+      if (info.scoreSaved) document.getElementById('btn-back-to-login').disabled = false;
+    });
 
-      state.exam.uploadSucceeded = true;
-      markStudentTestedInMemory(payload.className, payload.studentName, payload.score, payload.maxScore);
+    if (result.status === 'done') {
+      markStudentTestedInMemory(p.className, p.studentName, p.score, p.maxScore);
+      showToast('Đã nộp bài của ' + p.studentName + ' thành công!', 'success');
+    }
+    if (!isShowingSubmission(submission)) return;
 
-      const isCloud = window.StorageAPI.isCloudConnected();
+    if (result.status === 'done') {
       setUploadBannerState(
         'success',
-        isCloud
-          ? '✅ Đã lưu điểm (' + formatScore(payload.score) + '/' + formatScore(payload.maxScore) + ') và Kết quả thực hành của học sinh về Google Drive của Giáo viên!'
-          : '✅ Đã lưu Kết quả thực hành của học sinh! (Chế độ lưu tạm trên trình duyệt)',
-        'Tên của em (' + payload.studentName + ' - Lớp ' + payload.className + ') đã được khóa trong danh sách, không thể dự thi lại.'
+        '✅ Đã lưu điểm (' + scoreText + ') và ảnh Kết quả thực hành về Google Drive của Giáo viên!',
+        'Tên của em (' + p.studentName + ' - Lớp ' + p.className + ') đã được khóa trong danh sách, không thể dự thi lại.'
       );
-      showToast('Đã nộp bài và lưu Kết quả thực hành của học sinh thành công!', 'success');
-    } catch (err) {
+    } else if (result.status === 'rejected') {
+      setUploadBannerState('error', 'Bài này không được lưu.', result.error);
+      document.getElementById('btn-retry-upload').classList.add('hidden');
+    } else {
       setUploadBannerState(
         'error',
-        '⚠️ Chưa gửi được lên Google Drive: ' + (err.message || err),
-        'Bấm nút "Thử gửi lại lên Drive" bên phải hoặc tải ảnh Kết quả thực hành bên dưới để nộp cho Giáo viên.'
+        result.scoreSaved
+          ? '⚠️ Đã lưu điểm nhưng chưa gửi được ảnh: ' + result.error
+          : '⚠️ Chưa gửi được bài: ' + result.error,
+        'Bài đã được cất an toàn trên máy này và sẽ tự gửi lại mỗi phút. Hãy báo Thầy/Cô và giữ nguyên trang web, chưa tắt máy.'
       );
-      showToast('Lỗi gửi dữ liệu lên Drive, vui lòng bấm Thử gửi lại.', 'error');
+      // Tự theo dõi tiếp để thông báo chuyển sang "đã lưu" ngay khi gửi được
+      setTimeout(function () {
+        if (isShowingSubmission(submission)) uploadSubmissionToDrive(submission);
+      }, 30000);
     }
+  }
+
+  async function saveSubmissionLocally(submission, proofDataUrl) {
+    const p = submission.payload;
+    try {
+      const res = await window.StorageAPI.submitResultLocally(Object.assign({ proofImageBase64: proofDataUrl }, p));
+      if (!res.ok) {
+        setUploadBannerState('error', 'Bài này không được lưu.', res.error || '');
+        document.getElementById('btn-retry-upload').classList.add('hidden');
+        return;
+      }
+      clearExamDraft();
+      markStudentTestedInMemory(p.className, p.studentName, p.score, p.maxScore);
+      setUploadBannerState(
+        'success',
+        '✅ Đã lưu Kết quả thực hành của học sinh! (Chế độ lưu tạm trên trình duyệt)',
+        'Tên của em (' + p.studentName + ' - Lớp ' + p.className + ') đã được khóa trong danh sách, không thể dự thi lại.'
+      );
+    } catch (err) {
+      setUploadBannerState('error', '⚠️ Chưa lưu được bài: ' + (err.message || err), 'Hãy tải ảnh Kết quả thực hành bên dưới để nộp cho Giáo viên.');
+    }
+  }
+
+  function handleRetryUpload() {
+    const submission = state.exam.lastSubmission;
+    if (!submission) return;
+    if (window.StorageAPI.isCloudConnected()) uploadSubmissionToDrive(submission);
+    else saveSubmissionLocally(submission, document.getElementById('student-captured-img').src);
   }
 
   function setUploadBannerState(status, titleText, descText) {
@@ -1757,17 +1958,43 @@
   function handleTeacherLogout() {
     state.teacher.loggedIn = false;
     state.teacher.password = '';
+    state.teacher.rosterDirty = false;
     document.getElementById('teacher-dashboard-panel').classList.add('hidden');
     document.getElementById('teacher-login-panel').classList.remove('hidden');
   }
 
-  async function loadTeacherDashboardData(showFeedback) {
+  /** Trả về true nếu không có gì chưa lưu, hoặc Giáo viên đồng ý bỏ các thay đổi đó. */
+  async function confirmDiscardRosterChanges() {
+    if (!state.teacher.rosterDirty) return true;
+    return askConfirm(
+      'Danh sách lớp chưa được lưu',
+      'Các thay đổi ở Tab 2 (Lớp & Học sinh) chưa được lưu và sẽ bị mất nếu tiếp tục.',
+      { ok: 'Bỏ thay đổi & tiếp tục', cancel: 'Quay lại để lưu' }
+    );
+  }
+
+  /** Sau khi đổi sang Drive khác: mỗi Drive có mật khẩu riêng, không khớp thì phải đăng nhập lại. */
+  async function reloadAfterDriveSwitch() {
+    let samePassword = false;
+    try {
+      samePassword = (await window.StorageAPI.verifyTeacher(state.teacher.password)).ok;
+    } catch (ignore) {}
+    if (samePassword) {
+      await loadTeacherDashboardData(false);
+      return;
+    }
+    handleTeacherLogout();
+    showToast('Đã chuyển Drive. Hãy đăng nhập lại bằng mật khẩu của Drive này.', 'info');
+  }
+
+  async function loadTeacherDashboardData(showFeedback, keepConfigForm) {
     if (!state.teacher.loggedIn) return;
     try {
       const data = await window.StorageAPI.getTeacherData(state.teacher.password);
       state.teacher.config = data.config || {};
       state.teacher.classes = JSON.parse(JSON.stringify(data.classes || []));
       state.teacher.results = data.results || [];
+      state.teacher.savedClassNames = state.teacher.classes.map(function (c) { return c.className; });
       state.teacher.spreadsheetUrl = data.spreadsheetUrl || '';
       state.teacher.driveFolderUrl = data.driveFolderUrl || '';
       state.teacher.rosterDirty = false;
@@ -1780,7 +2007,8 @@
       }
 
       updateDriveBadge();
-      populateTeacherConfigForm();
+      document.getElementById('teacher-outdated-alert').classList.toggle('hidden', !window.StorageAPI.isBackendOutdated(data));
+      if (!keepConfigForm) populateTeacherConfigForm();
       renderTeacherRosterTab();
       renderTeacherResultsTab();
       updateDriveDirectLinks();
@@ -1802,7 +2030,7 @@
     presets.forEach(function (p) {
       const opt = document.createElement('option');
       opt.value = p.id;
-      opt.textContent = p.title;
+      opt.textContent = formatPassageTitle(p);
       sel.appendChild(opt);
     });
 
@@ -1839,12 +2067,79 @@
     document.getElementById('cfg-allow-practice').checked = cfg.allowPracticeMode !== false;
     document.getElementById('cfg-allow-exam').checked = cfg.allowExamMode === true;
     document.getElementById('cfg-preset-select').value = '';
+    populateAltExamForm(getAltExamSettings(cfg));
 
     renderTeacherExamClassesChecklist(normalizeExamAllowedClasses(cfg.examAllowedClasses));
     syncTeacherExamGateUI();
     syncPart1RowToggleUI();
     updateScoringSimulatorPreview();
     updateTimeConfigVisibility();
+  }
+
+  /* ------------------------ ĐỀ HÒA NHẬP (TAB 1) ------------------------ */
+
+  function populateAltExamForm(alt) {
+    document.getElementById('cfg-alt-enable-home').checked = Boolean(alt.enableRowHome);
+    document.getElementById('cfg-alt-enable-top').checked = Boolean(alt.enableRowTop);
+    document.getElementById('cfg-alt-enable-bottom').checked = Boolean(alt.enableRowBottom);
+    document.getElementById('cfg-alt-row-home').value = alt.rowHomeText || '';
+    document.getElementById('cfg-alt-row-top').value = alt.rowTopText || '';
+    document.getElementById('cfg-alt-row-bottom').value = alt.rowBottomText || '';
+    document.getElementById('cfg-alt-sample-text').value = alt.sampleText || '';
+    document.getElementById('cfg-alt-time-enabled').checked = Boolean(alt.timeLimitEnabled);
+    document.getElementById('cfg-alt-time-seconds').value = alt.timeLimitSeconds || 600;
+    document.getElementById('cfg-alt-penalty').value = alt.errorPenaltyPerChar || 0.1;
+    syncAltExamUI();
+  }
+
+  function readAltExamForm() {
+    const textOf = function (id) { return toUnaccentedPassage(document.getElementById(id).value); };
+    return {
+      enableRowHome: document.getElementById('cfg-alt-enable-home').checked,
+      enableRowTop: document.getElementById('cfg-alt-enable-top').checked,
+      enableRowBottom: document.getElementById('cfg-alt-enable-bottom').checked,
+      rowHomeText: textOf('cfg-alt-row-home'),
+      rowTopText: textOf('cfg-alt-row-top'),
+      rowBottomText: textOf('cfg-alt-row-bottom'),
+      sampleText: textOf('cfg-alt-sample-text'),
+      timeLimitEnabled: document.getElementById('cfg-alt-time-enabled').checked,
+      timeLimitSeconds: Math.max(15, Number(document.getElementById('cfg-alt-time-seconds').value) || 600),
+      errorPenaltyPerChar: Math.max(0.01, round2(document.getElementById('cfg-alt-penalty').value) || 0.1)
+    };
+  }
+
+  function syncAltExamUI() {
+    ['home', 'top', 'bottom'].forEach(function (key) {
+      document.getElementById('cfg-alt-row-' + key).disabled = !document.getElementById('cfg-alt-enable-' + key).checked;
+    });
+    document.getElementById('cfg-alt-time-seconds').disabled = !document.getElementById('cfg-alt-time-enabled').checked;
+
+    const alt = readAltExamForm();
+    const total = buildExamSectionsFromConfig(alt).reduce(function (sum, sec) { return sum + sec.text.length; }, 0);
+    document.getElementById('cfg-alt-stats').textContent = 'Tổng đề: ' + total + ' ký tự';
+
+    // Đề càng ngắn thì bỏ trống càng ít bị trừ -> báo trước để Giáo viên chọn mức trừ phù hợp
+    const maxScore = Number(document.getElementById('cfg-max-score').value) || 5;
+    const blankScore = floorToHalf(maxScore - total * alt.errorPenaltyPerChar);
+    const hintEl = document.getElementById('cfg-alt-blank-score');
+    hintEl.classList.toggle('txt-wrong', blankScore > 0);
+    hintEl.textContent = blankScore > 0
+      ? '⚠️ Đề ngắn: em không gõ ký tự nào vẫn được ' + formatScore(blankScore) + '/' + formatScore(maxScore) +
+        ' điểm. Muốn bài bỏ trống được 0 điểm thì tăng mức trừ lên ' + formatScore(Math.ceil(maxScore / total * 100) / 100) + ' hoặc cho đề dài hơn.'
+      : 'Em không gõ ký tự nào sẽ được 0 điểm.';
+    updateAltStudentCount();
+  }
+
+  function updateAltStudentCount() {
+    const names = [];
+    (state.teacher.classes || []).forEach(function (c) {
+      (c.students || []).forEach(function (stu) {
+        if (stu.examType === 'alt') names.push(stu.name + ' (' + c.className + ')');
+      });
+    });
+    document.getElementById('cfg-alt-student-list').textContent = names.length > 0
+      ? 'Đang áp dụng cho ' + names.length + ' em: ' + names.join(', ')
+      : 'Chưa có em nào dùng đề này. Vào Tab 2, chọn "Đề hòa nhập" ở dòng của học sinh rồi bấm Lưu danh sách.';
   }
 
   function getSelectedExamAllowedClassesFromUI() {
@@ -2074,6 +2369,12 @@
       return;
     }
 
+    const altExam = readAltExamForm();
+    if (buildExamSectionsFromConfig(altExam).length === 0) {
+      showToast('Đề hòa nhập đang trống. Hãy bật ít nhất 1 hàng phím hoặc nhập bài gõ ngắn cho đề này.', 'error');
+      return;
+    }
+
     const newCfg = {
       schoolName: document.getElementById('cfg-school-name').value.trim() || 'Phòng Thực hành Tin học',
       examTitle: document.getElementById('cfg-exam-title').value.trim() || 'Kiểm tra thực hành Kỹ năng Gõ bàn phím 10 ngón',
@@ -2091,7 +2392,8 @@
       showFingerHint: document.getElementById('cfg-show-finger').checked,
       allowPracticeMode: document.getElementById('cfg-allow-practice').checked,
       allowExamMode: allowExamMode,
-      examAllowedClasses: examAllowedClasses
+      examAllowedClasses: examAllowedClasses,
+      altExam: altExam
     };
 
     const btn = document.getElementById('btn-save-exam-config');
@@ -2103,6 +2405,7 @@
       const res = await window.StorageAPI.saveExamConfig(state.teacher.password, newCfg);
       if (!res.ok) throw new Error(res.error || 'Lỗi lưu cấu hình.');
       state.teacher.config = newCfg;
+      populateAltExamForm(altExam);
       const subtitleEl = document.getElementById('header-school-subtitle');
       if (subtitleEl) subtitleEl.textContent = newCfg.schoolName || 'Phòng Thực hành Tin học';
       showToast(res.message || 'Đã lưu thiết lập đề kiểm tra 2 phần!', 'success');
@@ -2120,10 +2423,10 @@
     const btn = document.getElementById('btn-save-roster');
     if (!btn) return;
     if (state.teacher.rosterDirty) {
-      btn.textContent = '💾 LƯU THAY ĐỔI DANH SÁCH LỚP & HS (Chưa lưu)';
+      btn.textContent = '💾 LƯU DANH SÁCH (chưa lưu)';
       btn.className = 'btn btn-warning btn-lg btn-block';
     } else {
-      btn.textContent = '☁️ Lưu toàn bộ Danh sách Lớp & HS';
+      btn.textContent = '☁️ Lưu danh sách Lớp & HS';
       btn.className = 'btn btn-success btn-lg btn-block';
     }
   }
@@ -2147,6 +2450,7 @@
           '<span class="badge badge-info">' + tested + '/' + total + ' đã thi</span>';
         item.addEventListener('click', function () {
           state.teacher.selectedClassName = cls.className;
+          toggleRenameClassBox(false);
           renderTeacherRosterTab();
         });
         classListEl.appendChild(item);
@@ -2154,6 +2458,7 @@
     }
 
     renderSelectedClassStudents();
+    updateAltStudentCount();
   }
 
   function renderSelectedClassStudents() {
@@ -2162,6 +2467,7 @@
     const tbody = document.getElementById('roster-students-tbody');
     const btnDeleteClass = document.getElementById('btn-delete-class');
     const btnUnlockClass = document.getElementById('btn-unlock-whole-class');
+    document.getElementById('btn-rename-class').disabled = !state.teacher.selectedClassName;
 
     const clsObj = (state.teacher.classes || []).find(function (c) {
       return c.className === state.teacher.selectedClassName;
@@ -2172,7 +2478,7 @@
       sub.textContent = 'Hãy thêm hoặc chọn một lớp học ở cột bên trái.';
       btnDeleteClass.disabled = true;
       btnUnlockClass.disabled = true;
-      tbody.innerHTML = '<tr><td colspan="4" class="empty-cell">Chưa có lớp học nào được chọn.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">Chưa có lớp học nào được chọn.</td></tr>';
       return;
     }
 
@@ -2185,7 +2491,7 @@
     sub.textContent = 'Sĩ số: ' + students.length + ' học sinh | Đã thi (đã khóa): ' + testedCount + ' | Chưa thi: ' + (students.length - testedCount);
 
     if (students.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="4" class="empty-cell">Lớp này chưa có học sinh. Hãy thêm tên học sinh hoặc dán danh sách từ Excel ở trên.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">Lớp này chưa có học sinh. Hãy thêm tên học sinh hoặc dán danh sách từ Excel ở trên.</td></tr>';
       return;
     }
 
@@ -2193,14 +2499,29 @@
     students.forEach(function (stu, idx) {
       const tr = document.createElement('tr');
       const statusHtml = stu.hasTested
-        ? '<span class="badge badge-locked">🔒 Đã thi (' + formatScore(stu.score) + '/' + formatScore(stu.maxScore || 10) + 'đ)</span>'
+        ? '<span class="badge badge-locked">🔒 Đã thi (' + formatScore(stu.score) + '/' + formatScore(stu.maxScore || 5) + 'đ)</span>'
         : '<span class="badge badge-success">Sẵn sàng dự thi</span>';
 
       tr.innerHTML =
         '<td>' + (idx + 1) + '</td>' +
         '<td><strong>' + escapeHtml(stu.name) + '</strong></td>' +
+        '<td class="exam-type-cell"></td>' +
         '<td>' + statusHtml + '</td>' +
         '<td class="row-actions"></td>';
+
+      const typeSelect = document.createElement('select');
+      typeSelect.className = 'form-control exam-type-select' + (stu.examType === 'alt' ? ' is-alt' : '');
+      typeSelect.setAttribute('aria-label', 'Loại đề của ' + stu.name);
+      typeSelect.innerHTML = '<option value="main">Đề chung</option><option value="alt">Đề hòa nhập</option>';
+      typeSelect.value = stu.examType === 'alt' ? 'alt' : 'main';
+      typeSelect.addEventListener('change', function () {
+        stu.examType = typeSelect.value;
+        typeSelect.classList.toggle('is-alt', stu.examType === 'alt');
+        state.teacher.rosterDirty = true;
+        updateRosterSaveButtonState();
+        updateAltStudentCount();
+      });
+      tr.querySelector('.exam-type-cell').appendChild(typeSelect);
 
       const actionsCell = tr.querySelector('.row-actions');
       if (stu.hasTested) {
@@ -2252,7 +2573,76 @@
     updateRosterSaveButtonState();
     renderTeacherRosterTab();
     renderTeacherExamClassesChecklist(getSelectedExamAllowedClassesFromUI());
-    showToast('Đã thêm Lớp ' + name + '. Nhớ bấm "Lưu thay đổi danh sách" để đồng bộ!', 'info');
+    showToast('Đã thêm Lớp ' + name + '. Nhớ bấm "Lưu danh sách" để đồng bộ!', 'info');
+  }
+
+  function toggleRenameClassBox(show) {
+    document.getElementById('rename-class-box').classList.toggle('hidden', !show);
+    if (!show) return;
+    const input = document.getElementById('rename-class-input');
+    input.value = state.teacher.selectedClassName;
+    input.focus();
+    input.select();
+  }
+
+  async function handleRenameClass() {
+    const oldName = state.teacher.selectedClassName;
+    const newName = normalizeUnicodeText(document.getElementById('rename-class-input').value).replace(/\s+/g, ' ').trim();
+    if (!newName) {
+      showToast('Vui lòng nhập tên lớp mới.', 'error');
+      return;
+    }
+    if (newName === oldName) {
+      toggleRenameClassBox(false);
+      return;
+    }
+    if (state.teacher.classes.some(function (c) { return c.className !== oldName && c.className.toLowerCase() === newName.toLowerCase(); })) {
+      showToast('Lớp "' + newName + '" đã tồn tại!', 'error');
+      return;
+    }
+
+    const allowedAfter = getSelectedExamAllowedClassesFromUI().map(function (c) { return c === oldName ? newName : c; });
+
+    // Lớp vừa thêm, chưa lưu lên Drive: chỉ cần sửa trên màn hình
+    if (state.teacher.savedClassNames.indexOf(oldName) === -1) {
+      state.teacher.classes.find(function (c) { return c.className === oldName; }).className = newName;
+      state.teacher.selectedClassName = newName;
+      toggleRenameClassBox(false);
+      renderTeacherRosterTab();
+      renderTeacherExamClassesChecklist(allowedAfter);
+      return;
+    }
+
+    if (state.teacher.rosterDirty) {
+      showToast('Danh sách lớp đang có thay đổi chưa lưu. Hãy bấm Lưu danh sách trước rồi đổi tên.', 'error');
+      return;
+    }
+    if (isClassAllowedForExam(oldName, state.teacher.config)) {
+      const ok = await askConfirm(
+        'Lớp ' + oldName + ' đang mở thi',
+        'Nếu có em đang làm bài hoặc chưa gửi xong bài, bài đó sẽ được ghi theo tên lớp cũ. Chỉ nên đổi tên khi không có em nào đang thi.',
+        { ok: 'Vẫn đổi tên', cancel: 'Để sau' }
+      );
+      if (!ok) return;
+    }
+
+    const btn = document.getElementById('btn-rename-class-save');
+    btn.disabled = true;
+    btn.textContent = '⏳ Đang đổi tên...';
+    try {
+      const res = await window.StorageAPI.renameClass(state.teacher.password, oldName, newName);
+      if (!res.ok) throw new Error(res.error || 'Không đổi được tên lớp.');
+      state.teacher.selectedClassName = newName;
+      toggleRenameClassBox(false);
+      await loadTeacherDashboardData(false, true);
+      renderTeacherExamClassesChecklist(allowedAfter);
+      showToast(res.message, 'success');
+    } catch (err) {
+      showToast('Lỗi: ' + (err.message || err), 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Lưu tên mới';
+    }
   }
 
   async function handleDeleteSelectedClass() {
@@ -2275,13 +2665,29 @@
   }
 
   function cleanStudentNameLine(rawLine) {
-    return normalizeUnicodeText(rawLine)
-      .replace(/^\s*\d+[\.\)\-\s\t]+/, '')
+    // Dán nhiều cột từ Excel: bỏ các ô có chữ số (STT, ngày sinh, mã học sinh), giữ lại ô họ tên
+    const cells = String(rawLine || '').split('\t');
+    const nameText = cells.length > 1
+      ? cells.filter(function (c) { return !/\d/.test(c); }).join(' ')
+      : cells[0];
+    return normalizeUnicodeText(nameText)
+      .replace(/^\s*\d+[\.\)\-\s]+/, '')
       .replace(/\s+/g, ' ')
       .trim();
   }
 
-  function handleAddSingleStudent() {
+  /** Hai em trùng họ tên trong một lớp: em thứ hai thành "Nguyễn Gia Bảo (2)" để cả hai đều thi được. */
+  function makeUniqueName(name, takenNames) {
+    const isTaken = function (n) {
+      return takenNames.some(function (x) { return x.toLowerCase() === n.toLowerCase(); });
+    };
+    if (!isTaken(name)) return name;
+    let n = 2;
+    while (isTaken(name + ' (' + n + ')')) n++;
+    return name + ' (' + n + ')';
+  }
+
+  async function handleAddSingleStudent() {
     const clsObj = state.teacher.classes.find(function (c) {
       return c.className === state.teacher.selectedClassName;
     });
@@ -2293,15 +2699,17 @@
     const cleanName = cleanStudentNameLine(input.value);
     if (!cleanName) return;
 
-    const dup = clsObj.students.some(function (s) {
-      return s.name.toLowerCase() === cleanName.toLowerCase();
-    });
-    if (dup) {
-      showToast('Học sinh "' + cleanName + '" đã có trong lớp ' + clsObj.className + '!', 'error');
-      return;
+    const finalName = makeUniqueName(cleanName, clsObj.students.map(function (s) { return s.name; }));
+    if (finalName !== cleanName) {
+      const ok = await askConfirm(
+        'Đã có học sinh trùng họ tên',
+        'Lớp ' + clsObj.className + ' đã có em "' + cleanName + '". Nếu đây là một em khác trùng tên, hệ thống sẽ thêm thành "' + finalName + '".',
+        { ok: 'Thêm "' + finalName + '"', cancel: 'Không thêm' }
+      );
+      if (!ok) return;
     }
 
-    clsObj.students.push({ name: cleanName, hasTested: false, score: null, maxScore: null });
+    clsObj.students.push({ name: finalName, examType: 'main', hasTested: false, score: null, maxScore: null });
     input.value = '';
     state.teacher.rosterDirty = true;
     updateRosterSaveButtonState();
@@ -2322,9 +2730,7 @@
     const parsedNames = [];
     lines.forEach(function (line) {
       const name = cleanStudentNameLine(line);
-      if (name && !parsedNames.some(function (x) { return x.toLowerCase() === name.toLowerCase(); })) {
-        parsedNames.push(name);
-      }
+      if (name) parsedNames.push(makeUniqueName(name, parsedNames));
     });
 
     if (parsedNames.length === 0) {
@@ -2339,12 +2745,12 @@
 
     if (replaceExisting) {
       clsObj.students = parsedNames.map(function (name) {
-        return oldStatusLookup[name.toLowerCase()] || { name: name, hasTested: false, score: null, maxScore: null };
+        return oldStatusLookup[name.toLowerCase()] || { name: name, examType: 'main', hasTested: false, score: null, maxScore: null };
       });
     } else {
       parsedNames.forEach(function (name) {
         if (!clsObj.students.some(function (s) { return s.name.toLowerCase() === name.toLowerCase(); })) {
-          clsObj.students.push({ name: name, hasTested: false, score: null, maxScore: null });
+          clsObj.students.push({ name: name, examType: 'main', hasTested: false, score: null, maxScore: null });
         }
       });
     }
@@ -2366,6 +2772,7 @@
       const res = await window.StorageAPI.saveRoster(state.teacher.password, state.teacher.classes);
       if (!res.ok) throw new Error(res.error || 'Lỗi lưu danh sách lớp.');
       state.teacher.rosterDirty = false;
+      state.teacher.savedClassNames = state.teacher.classes.map(function (c) { return c.className; });
       updateRosterSaveButtonState();
       showToast(res.message || 'Đã lưu danh sách Lớp & Học sinh!', 'success');
     } catch (err) {
@@ -2377,6 +2784,10 @@
   }
 
   async function handleResetStudentAttempt(className, studentName, resetWholeClass) {
+    if (state.teacher.rosterDirty) {
+      showToast('Danh sách lớp đang có thay đổi chưa lưu. Hãy bấm Lưu danh sách ở Tab 2 trước.', 'error');
+      return;
+    }
     const msg = resetWholeClass
       ? 'Mở khóa cho TẤT CẢ học sinh Lớp ' + className + ' được phép thi lại? (Kết quả thực hành cũ của lớp này sẽ bị xóa).'
       : 'Xóa điểm cũ và mở khóa cho học sinh "' + studentName + '" (Lớp ' + className + ') được phép chọn tên thi lại?';
@@ -2393,7 +2804,7 @@
       );
       if (!res.ok) throw new Error(res.error || 'Không mở khóa được.');
       showToast(res.message || 'Đã mở khóa cho phép thi lại!', 'success');
-      await loadTeacherDashboardData(false);
+      await loadTeacherDashboardData(false, true);
     } catch (err) {
       showToast('Lỗi: ' + (err.message || err), 'error');
     }
@@ -2454,8 +2865,50 @@
     }).slice().reverse();
   }
 
+  function getResultsMissingProof() {
+    if (!window.StorageAPI.isCloudConnected()) return [];
+    return (state.teacher.results || []).filter(function (r) { return !r.driveFileId; });
+  }
+
+  /** Vẽ lại ảnh minh chứng từ dữ liệu điểm đã lưu và tải lên Drive cho các bài còn thiếu ảnh. */
+  async function handleFillMissingProofs() {
+    const btn = document.getElementById('btn-fill-missing-proofs');
+    const missing = getResultsMissingProof();
+    btn.disabled = true;
+    let done = 0;
+    let lastError = '';
+    for (let i = 0; i < missing.length; i++) {
+      const r = missing[i];
+      btn.textContent = '⏳ Đang tạo ảnh ' + (i + 1) + '/' + missing.length + '...';
+      try {
+        const res = await window.StorageAPI.uploadProofToCloud({
+          password: state.teacher.password,
+          className: r.className,
+          studentName: r.studentName,
+          examType: r.examType,
+          proofImageBase64: window.ProofCapture.renderNativeCanvasProof(buildSummaryFromRecord(r))
+        });
+        if (!res.ok) throw new Error(res.error || 'Lỗi lưu ảnh.');
+        r.driveFileId = res.driveFileId;
+        r.proofUrl = res.proofUrl;
+        done++;
+      } catch (err) {
+        lastError = err.message || String(err);
+      }
+    }
+    btn.disabled = false;
+    applyResultsFilterAndRender();
+    if (done === missing.length) showToast('Đã bổ sung đủ ' + done + ' ảnh minh chứng lên Drive!', 'success');
+    else showToast('Đã bổ sung ' + done + '/' + missing.length + ' ảnh. Lỗi: ' + lastError, 'error');
+  }
+
   function applyResultsFilterAndRender() {
     const filtered = getFilteredResults();
+
+    const missingCount = getResultsMissingProof().length;
+    const btnFill = document.getElementById('btn-fill-missing-proofs');
+    btnFill.classList.toggle('hidden', missingCount === 0);
+    btnFill.textContent = '🖼️ Bổ sung ' + missingCount + ' ảnh còn thiếu lên Drive';
 
     document.getElementById('kpi-total-submitted').textContent = String(filtered.length);
     if (filtered.length === 0) {
@@ -2491,7 +2944,7 @@
       const failedCount = (Number(r.wrongChars) || 0) + (Number(r.untypedChars) || 0);
       const cpmVal = Number(r.cpm) || (Number(r.wpm) || 0) * 5;
       const wpmVal = Number(r.wpm) || Math.round(cpmVal / 5);
-      const rawPenalty = round2(failedCount * getErrorPenaltyPerChar());
+      const rawPenalty = round2(failedCount * (Number(r.penaltyPerChar) || getErrorPenaltyPerChar()));
       const errBadgeHtml = failedCount === 0
         ? '<span class="badge badge-success">0 lỗi (0%)</span>'
         : '<span class="badge badge-danger">' + failedCount + ' lỗi (-' + formatScore(rawPenalty) + 'đ | ' + r.errorPercent + '%)</span>';
@@ -2500,7 +2953,8 @@
         '<td>' + (idx + 1) + '</td>' +
         '<td>' + escapeHtml(formatDateTimeVN(r.submittedAt)) + '</td>' +
         '<td><span class="badge badge-info">' + escapeHtml(r.className) + '</span></td>' +
-        '<td><strong>' + escapeHtml(r.studentName) + '</strong></td>' +
+        '<td><strong>' + escapeHtml(r.studentName) + '</strong>' +
+          (r.examType === 'alt' ? ' <span class="badge badge-alt">Đề hòa nhập</span>' : '') + '</td>' +
         '<td><strong style="color:#dc2626;font-size:1.05rem;">' + formatScore(r.score) + '</strong> / ' + formatScore(r.maxScore) + '</td>' +
         '<td>' + correctC + ' / ' + totalC + ' ký tự</td>' +
         '<td>' + errBadgeHtml + '</td>' +
@@ -2543,6 +2997,39 @@
     });
   }
 
+  function buildSummaryFromRecord(record) {
+    let charDetails = [];
+    try { charDetails = JSON.parse(record.charDetailsJson); } catch (ignore) {}
+
+    const maxScore = Number(record.maxScore) || 5;
+    const score = Number(record.score) || 0;
+    const failed = (Number(record.wrongChars) || 0) + (Number(record.untypedChars) || 0);
+    const penaltyPerChar = Number(record.penaltyPerChar) || getErrorPenaltyPerChar();
+    const rawDeduction = round2(failed * penaltyPerChar);
+    const floorScore = Math.min(maxScore, 1.5);
+
+    return {
+      schoolName: (state.teacher.config || {}).schoolName || 'PHÒNG THỰC HÀNH TIN HỌC',
+      examTitle: (state.teacher.config || {}).examTitle || 'Kiểm tra thực hành Kỹ năng Gõ bàn phím 10 ngón',
+      studentName: record.studentName,
+      className: record.className,
+      timestampFormatted: formatDateTimeVN(record.submittedAt),
+      durationFormatted: formatMMSS(record.durationSeconds),
+      score: score,
+      maxScore: maxScore,
+      totalChars: record.totalChars || 0,
+      correctChars: record.correctChars || 0,
+      wrongChars: record.wrongChars || 0,
+      untypedChars: record.untypedChars || 0,
+      penaltyPerChar: penaltyPerChar,
+      rawDeduction: rawDeduction,
+      floorApplied: failed > 0 && floorToHalf(maxScore - rawDeduction) < floorScore && Math.abs(score - floorScore) < 0.01,
+      cpm: record.cpm || 0,
+      wpm: record.wpm || 0,
+      charDetails: charDetails
+    };
+  }
+
   async function openResultViewerModal(record) {
     const modal = document.getElementById('proof-modal');
     const loadingEl = document.getElementById('modal-proof-loading');
@@ -2582,42 +3069,7 @@
       }
 
       if (!dataUrl && record.charDetailsJson) {
-        let parsedChars = [];
-        try { parsedChars = JSON.parse(record.charDetailsJson); } catch (ignore) {}
-        const recMaxScore = Number(record.maxScore) || 5;
-        const recWrong = Number(record.wrongChars) || 0;
-        const recUntyped = Number(record.untypedChars) || 0;
-        const recFailed = recWrong + recUntyped;
-        const penaltyPerChar = getErrorPenaltyPerChar();
-        const recRawDeduction = round2(recFailed * penaltyPerChar);
-        const recRawScore = round2(Math.max(0, recMaxScore - recRawDeduction));
-        const recFlooredScore = floorToHalf(recRawScore);
-        const recFloorScore = Math.min(recMaxScore, 1.5);
-        const recScore = Number(record.score) || 0;
-        const recFloorApplied = recFailed > 0 && recFlooredScore < recFloorScore && Math.abs(recScore - recFloorScore) < 0.01;
-        const deducted = round2(Math.max(0, recMaxScore - recScore));
-        dataUrl = window.ProofCapture.renderNativeCanvasProof({
-          schoolName: (state.teacher.config || {}).schoolName || 'PHÒNG THỰC HÀNH TIN HỌC',
-          examTitle: (state.teacher.config || {}).examTitle || 'Kiểm tra thực hành Kỹ năng Gõ bàn phím 10 ngón',
-          studentName: record.studentName,
-          className: record.className,
-          timestampFormatted: formatDateTimeVN(record.submittedAt),
-          durationFormatted: formatMMSS(record.durationSeconds),
-          score: recScore,
-          maxScore: recMaxScore,
-          totalChars: record.totalChars || 0,
-          correctChars: record.correctChars || 0,
-          wrongChars: recWrong,
-          untypedChars: recUntyped,
-          penaltyPerChar: penaltyPerChar,
-          rawDeduction: recRawDeduction,
-          floorApplied: recFloorApplied,
-          errorPercent: record.errorPercent,
-          deductedScore: deducted,
-          cpm: record.cpm || 0,
-          wpm: record.wpm || 0,
-          charDetails: parsedChars
-        });
+        dataUrl = window.ProofCapture.renderNativeCanvasProof(buildSummaryFromRecord(record));
       }
 
       loadingEl.classList.add('hidden');
@@ -2646,7 +3098,7 @@
     }
 
     const headers = [
-      'STT', 'Thời gian nộp', 'Lớp', 'Họ và tên',
+      'STT', 'Thời gian nộp', 'Lớp', 'Họ và tên', 'Loại đề',
       'Điểm đạt được', 'Điểm tối đa', 'Tổng số ký tự',
       'Ký tự đúng ngay', 'Số lỗi sai khóa đỏ', 'Ký tự chưa gõ',
       'Tỉ lệ sai (%)', 'Tốc độ (CPM)', 'Tốc độ (WPM)', 'Thời gian làm (giây)', 'Link ảnh Kết quả thực hành của học sinh (Google Drive)'
@@ -2659,6 +3111,7 @@
         formatDateTimeVN(r.submittedAt),
         r.className,
         r.studentName,
+        r.examType === 'alt' ? 'Hòa nhập' : 'Chung',
         r.score,
         r.maxScore,
         r.totalChars || 0,
@@ -2804,6 +3257,8 @@
       return;
     }
 
+    if (!(await confirmDiscardRosterChanges())) return;
+
     const btn = document.getElementById('btn-connect-gas');
     btn.disabled = true;
     const oldText = btn.textContent;
@@ -2826,7 +3281,7 @@
       resultBox.classList.remove('hidden');
 
       showToast('Kết nối Google Drive của Giáo viên thành công!', 'success');
-      await loadTeacherDashboardData(false);
+      await reloadAfterDriveSwitch();
     } catch (err) {
       resultBox.className = 'connection-result-box connection-err';
       resultBox.textContent = '❌ Không kết nối được: ' + (err.message || err);
@@ -2842,9 +3297,17 @@
       showToast('Hãy kết nối URL Google Apps Script trước khi đẩy dữ liệu lên Drive.', 'error');
       return;
     }
+    const local = window.StorageAPI.getLocalSetupSummary();
+    if (!local) {
+      showToast('Máy này không có danh sách lớp nào nhập ở chế độ cục bộ nên không có gì để đẩy. Danh sách trên Drive được giữ nguyên.', 'info');
+      return;
+    }
+    const cloudStudents = (state.teacher.classes || []).reduce(function (sum, c) { return sum + (c.students || []).length; }, 0);
     const ok = await askConfirm(
-      'Đẩy đề thi 2 phần & danh sách lớp lên Google Drive?',
-      'Ghi đè cấu hình bài kiểm tra và danh sách lớp học trên máy này lên Google Sheets / Google Drive vừa kết nối?'
+      'Ghi đè danh sách lớp trên Google Drive?',
+      'Trên Drive đang có ' + state.teacher.classes.length + ' lớp / ' + cloudStudents + ' học sinh. Tất cả sẽ bị THAY THẾ bằng ' +
+        local.classCount + ' lớp / ' + local.studentCount + ' học sinh (kèm đề thi) đã nhập ở chế độ cục bộ trên máy này.',
+      { ok: 'Thay thế dữ liệu trên Drive', cancel: 'Hủy bỏ' }
     );
     if (!ok) return;
 
@@ -2866,20 +3329,20 @@
         ? 'Ứng dụng sẽ xóa cấu hình Drive tùy chỉnh trên trình duyệt này và quay về Google Drive mặc định trong hệ thống.'
         : 'Ứng dụng sẽ tạm chuyển về chế độ lưu trữ cục bộ (dữ liệu thật trên Google Drive của bạn vẫn an toàn nguyên vẹn).'
     );
-    if (!ok) return;
+    if (!ok || !(await confirmDiscardRosterChanges())) return;
     window.StorageAPI.setScriptUrl('');
     document.getElementById('gas-url-input').value = window.StorageAPI.getScriptUrl();
     document.getElementById('gas-test-result').classList.add('hidden');
     syncLoginDriveSwitcherUI();
     updateDriveBadge();
     updateShareableStudentLink();
-    await loadTeacherDashboardData(false);
     showToast(
       window.StorageAPI.isCloudConnected()
         ? 'Đã quay về Google Drive mặc định.'
         : 'Đã chuyển sang chế độ cục bộ.',
       'info'
     );
+    await reloadAfterDriveSwitch();
   }
 
   async function handleChangeTeacherPassword() {
@@ -2929,6 +3392,7 @@
     document.getElementById('student-name-select').addEventListener('change', function () {
       syncSelectedStudentChip();
       updateStartExamButtonState();
+      renderExamBriefing();
     });
     document.getElementById('btn-refresh-public').addEventListener('click', function () {
       loadPublicDataForStudent(true);
@@ -2941,6 +3405,7 @@
     // BẮT PHÍM TRỰC TIẾP: GÕ SAI KHÓA ĐỎ NGAY & PHẢI GÕ ĐÚNG MỚI ĐI TIẾP
     window.addEventListener('keydown', function (e) {
       if (!state.exam.active) return;
+      updateCapsLockWarning(e);
       const confirmModal = document.getElementById('confirm-modal');
       if (confirmModal && !confirmModal.classList.contains('hidden')) return;
 
@@ -2965,7 +3430,21 @@
 
       if (e.key && e.key.length === 1) {
         e.preventDefault();
-        handleExamKeystroke(e.key);
+        // Giữ phím hơi lâu thì máy tự lặp phím: không tính là gõ
+        if (!e.repeat) handleExamKeystroke(e.key);
+      }
+    });
+    window.addEventListener('keyup', function (e) {
+      if (state.exam.active) updateCapsLockWarning(e);
+    });
+    ['btn-start-exam', 'btn-start-practice'].forEach(function (id) {
+      document.getElementById(id).addEventListener('click', updateCapsLockWarning);
+    });
+    window.addEventListener('beforeunload', function (e) {
+      const isTakingExam = state.exam.active && state.exam.mode === 'exam';
+      if (isTakingExam || window.SubmitQueue.count() > 0) {
+        e.preventDefault();
+        e.returnValue = '';
       }
     });
 
@@ -3015,7 +3494,7 @@
       const ok = await askConfirm(
         isPractice ? 'Kết thúc lượt Ôn tập?' : 'Xác nhận nộp bài kiểm tra?',
         remainingChars > 0
-          ? 'Em vẫn còn ' + remainingChars + ' ký tự chưa hoàn thành (mỗi ký tự chưa gõ bị trừ ' + formatScore(getErrorPenaltyPerChar()) + ' điểm). ' +
+          ? 'Em vẫn còn ' + remainingChars + ' ký tự chưa hoàn thành (mỗi ký tự chưa gõ bị trừ ' + formatScore(getErrorPenaltyPerChar(isPractice ? null : state.exam.cfg)) + ' điểm). ' +
             (isPractice ? 'Kết thúc để xem thống kê kết quả ôn tập ngay?' : 'Em có chắc chắn muốn nộp bài ngay bây giờ không?')
           : (isPractice
               ? 'Xem thống kê kết quả lượt ôn tập?'
@@ -3024,7 +3503,7 @@
       if (ok) finishExamSession('manual');
     });
 
-    document.getElementById('btn-retry-upload').addEventListener('click', uploadCurrentSubmissionToDrive);
+    document.getElementById('btn-retry-upload').addEventListener('click', handleRetryUpload);
     document.getElementById('btn-back-to-login').addEventListener('click', async function () {
       showStudentStage('student-login-stage');
       await loadPublicDataForStudent(false);
@@ -3047,9 +3526,17 @@
       btnLoginResetGas.addEventListener('click', handleResetDriveAtLogin);
     }
 
-    document.getElementById('btn-teacher-logout').addEventListener('click', handleTeacherLogout);
-    document.getElementById('btn-teacher-reload').addEventListener('click', function () {
-      loadTeacherDashboardData(true);
+    document.getElementById('btn-teacher-logout').addEventListener('click', async function () {
+      if (await confirmDiscardRosterChanges()) handleTeacherLogout();
+    });
+    document.getElementById('btn-teacher-reload').addEventListener('click', async function () {
+      if (await confirmDiscardRosterChanges()) loadTeacherDashboardData(true);
+    });
+    window.addEventListener('beforeunload', function (e) {
+      if (state.teacher.rosterDirty) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
     });
 
     document.querySelectorAll('.t-tab').forEach(function (tabBtn) {
@@ -3078,6 +3565,8 @@
       document.getElementById(id).addEventListener('change', syncPart1RowToggleUI);
     });
 
+    document.getElementById('cfg-alt-exam-box').addEventListener('input', syncAltExamUI);
+
     document.querySelectorAll('.preset-chip-btn[data-row-preset]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         applyPart1RowPreset(btn.getAttribute('data-row-preset'));
@@ -3102,7 +3591,10 @@
       showToast('Đã chuyển toàn bộ văn bản sang chữ không dấu!', 'success');
     });
 
-    document.getElementById('cfg-max-score').addEventListener('input', updateScoringSimulatorPreview);
+    document.getElementById('cfg-max-score').addEventListener('input', function () {
+      updateScoringSimulatorPreview();
+      syncAltExamUI();
+    });
     document.getElementById('cfg-time-enabled').addEventListener('change', updateTimeConfigVisibility);
     document.getElementById('cfg-time-seconds').addEventListener('input', updateTimeConfigVisibility);
     document.getElementById('cfg-allow-exam').addEventListener('change', syncTeacherExamGateUI);
@@ -3126,6 +3618,15 @@
       if (e.key === 'Enter') { e.preventDefault(); handleAddClass(); }
     });
     document.getElementById('btn-delete-class').addEventListener('click', handleDeleteSelectedClass);
+    document.getElementById('btn-rename-class').addEventListener('click', function () {
+      toggleRenameClassBox(document.getElementById('rename-class-box').classList.contains('hidden'));
+    });
+    document.getElementById('btn-rename-class-save').addEventListener('click', handleRenameClass);
+    document.getElementById('btn-rename-class-cancel').addEventListener('click', function () { toggleRenameClassBox(false); });
+    document.getElementById('rename-class-input').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); handleRenameClass(); }
+      if (e.key === 'Escape') toggleRenameClassBox(false);
+    });
     document.getElementById('btn-unlock-whole-class').addEventListener('click', function () {
       if (state.teacher.selectedClassName) {
         handleResetStudentAttempt(state.teacher.selectedClassName, '', true);
@@ -3151,6 +3652,7 @@
     document.getElementById('filter-result-class').addEventListener('change', applyResultsFilterAndRender);
     document.getElementById('filter-result-search').addEventListener('input', applyResultsFilterAndRender);
     document.getElementById('btn-export-csv').addEventListener('click', handleExportCsv);
+    document.getElementById('btn-fill-missing-proofs').addEventListener('click', handleFillMissingProofs);
 
     document.getElementById('btn-close-proof-modal').addEventListener('click', function () {
       document.getElementById('proof-modal').classList.add('hidden');
@@ -3227,7 +3729,9 @@
       }
       initPracticeControls();
       bindStudentEvents();
+      window.SubmitQueue.startBackgroundRetry();
       await loadPublicDataForStudent(false);
+      await offerResumeExamDraft();
     }
   });
 })();

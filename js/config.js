@@ -9,7 +9,7 @@
 window.TYPING_EXAM_CONFIG = {
   // Dán URL Web App Google Apps Script của Giáo viên vào giữa cặp dấu nháy dưới đây:
   // Ví dụ: "https://script.google.com/macros/s/AKfycbx.../exec"
-  GOOGLE_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwj_zsNu0O3FfnkSOl2S2QFysiWzFpXlSqhYspNK8aNFPYM4OeWriuBleMnSX9yahvOoQ/exec",
+    GOOGLE_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwj_zsNu0O3FfnkSOl2S2QFysiWzFpXlSqhYspNK8aNFPYM4OeWriuBleMnSX9yahvOoQ/exec",
   ERROR_PENALTY_PER_CHAR: 0.1,
 
   // Cấu hình mặc định cho bài kiểm tra 2 phần
@@ -33,6 +33,20 @@ window.TYPING_EXAM_CONFIG = {
     allowPracticeMode: true,
     allowExamMode: false,
     examAllowedClasses: []
+  },
+
+  // Đề riêng mặc định cho học sinh hòa nhập (Giáo viên chỉnh lại ở Tab 1 trang Giáo viên)
+  DEFAULT_ALT_EXAM_SETTINGS: {
+    enableRowHome: true,
+    enableRowTop: false,
+    enableRowBottom: false,
+    rowHomeText: "asdf jkl; asdf jkl;",
+    rowTopText: "qwer uiop qwer uiop",
+    rowBottomText: "zxcv m,./ zxcv m,./",
+    sampleText: "em yeu truong em",
+    timeLimitEnabled: true,
+    timeLimitSeconds: 600,
+    errorPenaltyPerChar: 0.1
   },
 
   // Danh sách lớp & học sinh mẫu ban đầu (dùng khi chưa kết nối Google Drive)
@@ -69,27 +83,27 @@ window.TYPING_EXAM_CONFIG = {
   SAMPLE_PASSAGES: [
     {
       id: "ca-dao-ngan",
-      title: "Bài ngắn 1: Ca dao & Rèn luyện gõ phím (142 ký tự)",
+      title: "Bài ngắn 1: Ca dao & Rèn luyện gõ phím",
       text: "cong cha nhu nui thai son, nghia me nhu nuoc trong nguon chay ra. ren luyen ky nang go ban phim muoi ngon giup em hoc tap nhanh va chinh xac."
     },
     {
       id: "truong-em-ngan",
-      title: "Bài ngắn 2: Ngôi trường của em (148 ký tự)",
+      title: "Bài ngắn 2: Ngôi trường của em",
       text: "moi buoi sang den truong, tieng trong vang len ron ra duoi hang cay xanh mat. chung em cham chi hoc tap mon tin hoc de ren luyen ky nang may tinh."
     },
     {
       id: "quy-tac-10-ngon-ngan",
-      title: "Bài ngắn 3: Tư thế ngồi gõ bàn phím (156 ký tự)",
+      title: "Bài ngắn 3: Tư thế ngồi gõ bàn phím",
       text: "khi ngoi lam viec voi may tinh, em giu lung thang va dat hai ban tay nhe nhang len hang phim co so. mat nhin vao man hinh va go tung phim that chinh xac."
     },
     {
       id: "que-huong-ngan",
-      title: "Bài ngắn 4: Quê hương tươi đẹp (138 ký tự)",
+      title: "Bài ngắn 4: Quê hương tươi đẹp",
       text: "viet nam dat nuoc ta oi, menh mong bien lua dau troi dep hon. canh co bay la rap ron, may mo che dinh truong son som chieu that thanh binh."
     },
     {
       id: "english-short",
-      title: "Bài ngắn 5: Tiếng Anh - Short Typing Passage (139 ký tự)",
+      title: "Bài ngắn 5: Tiếng Anh - Short Typing Passage",
       text: "Keep your fingers on the home row keys and look at the screen instead of your hands. Accuracy is the secret to becoming a great typist."
     }
   ]

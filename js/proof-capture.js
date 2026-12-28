@@ -1,8 +1,9 @@
 /**
  * ============================================================================
  * BỘ CHỤP ẢNH "KẾT QUẢ THỰC HÀNH CỦA HỌC SINH" (PNG BASE64 LƯU GOOGLE DRIVE)
- * - Ưu tiên chụp trực tiếp thẻ DOM #proof-capture-card bằng html2canvas.
- * - Tích hợp bộ vẽ HTML5 Canvas 2D thuần dự phòng 100% tin cậy khi mất CDN.
+ * - Vẽ trực tiếp bằng HTML5 Canvas 2D: nhanh, chạy được trên máy yếu và không
+ *   cần tải thư viện ngoài. Cùng một dữ liệu luôn vẽ ra cùng một ảnh, nên khi
+ *   gửi lại chỉ cần lưu dữ liệu bài làm chứ không phải lưu cả ảnh.
  * ============================================================================
  */
 
@@ -14,27 +15,34 @@
     p2_passage: 'PHẦN 2 — BÀI GÕ VĂN BẢN NGẮN'
   };
 
-  async function captureProofImage(domElement, resultSummary) {
-    await new Promise(function (r) { setTimeout(r, 80); });
+  const STATUS_CODES = { c: true, w: true, u: true };
 
-    if (typeof window.html2canvas === 'function' && domElement) {
-      try {
-        const canvas = await window.html2canvas(domElement, {
-          scale: 1.6,
-          backgroundColor: '#ffffff',
-          useCORS: true,
-          logging: false
-        });
-        const dataUrl = canvas.toDataURL('image/png');
-        if (dataUrl && dataUrl.length > 1000) {
-          return dataUrl;
-        }
-      } catch (err) {
-        console.warn('html2canvas gặp sự cố, chuyển sang bộ vẽ Canvas 2D nội bộ:', err);
+  /** Gọn hóa chi tiết bài gõ: mỗi phần gồm [mã phần, nội dung đề, chuỗi trạng thái c/w/u]. */
+  function encodeCharDetails(records) {
+    const sections = [];
+    (records || []).forEach(function (r) {
+      let last = sections[sections.length - 1];
+      if (!last || last[0] !== r.sectionId) {
+        last = [r.sectionId, '', ''];
+        sections.push(last);
       }
-    }
+      last[1] += r.target;
+      last[2] += r.hadError ? 'w' : (r.completed ? 'c' : 'u');
+    });
+    return { v: 2, s: sections };
+  }
 
-    return renderNativeCanvasProof(resultSummary);
+  /** Đọc được cả định dạng gọn mới và định dạng mảng của các bài đã lưu trước đây. */
+  function decodeCharDetails(details) {
+    if (Array.isArray(details)) return details;
+    const out = [];
+    ((details && details.s) || []).forEach(function (sec) {
+      Array.from(sec[1]).forEach(function (ch, i) {
+        const st = sec[2].charAt(i);
+        out.push({ p: sec[0], t: ch, s: STATUS_CODES[st] ? st : 'u' });
+      });
+    });
+    return out;
   }
 
   function renderNativeCanvasProof(data) {
@@ -43,7 +51,7 @@
     const fontSans = '"Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
     const fontMono = '"JetBrains Mono", Consolas, monospace';
 
-    const rawChars = Array.isArray(data.charDetails) ? data.charDetails : [];
+    const rawChars = decodeCharDetails(data.charDetails);
     const charW = 14;
     const maxContentWidth = W - pad * 2 - 36;
     const maxCharsPerLine = Math.max(20, Math.floor(maxContentWidth / charW));
@@ -118,7 +126,7 @@
 
     ctx.fillStyle = '#bfdbfe';
     ctx.font = '700 13px ' + fontSans;
-    ctx.fillText(String(data.schoolName || 'PHÒNG THỰC HÀNH TIN HỌC').toUpperCase(), pad, 34);
+    ctx.fillText(String(data.schoolName || 'PHÒNG THỰC HÀNH TIN HỌC').toUpperCase(), pad, 34, W - pad * 3 - 195);
 
     ctx.fillStyle = '#ffffff';
     ctx.font = '800 25px ' + fontSans;
@@ -126,7 +134,7 @@
 
     ctx.fillStyle = '#dbeafe';
     ctx.font = '500 16px ' + fontSans;
-    ctx.fillText(String(data.examTitle || 'Kiểm tra thực hành Kỹ năng Gõ bàn phím 10 ngón'), pad, 98);
+    ctx.fillText(String(data.examTitle || 'Kiểm tra thực hành Kỹ năng Gõ bàn phím 10 ngón'), pad, 98, W - pad * 3 - 195);
 
     // Huy hiệu Điểm Đạt Được
     const sealW = 195;
@@ -169,7 +177,7 @@
       ctx.fillText(m[0], x, 148);
       ctx.fillStyle = '#0f172a';
       ctx.font = '700 16px ' + fontSans;
-      ctx.fillText(String(m[1]), x, 173);
+      ctx.fillText(String(m[1]), x, 173, colW - 12);
     });
 
     const totalChars = Number(data.totalChars) || 0;
@@ -217,7 +225,7 @@
       ctx.fillText(st.label, bx + boxW / 2, boxY + 26);
       ctx.fillStyle = st.color;
       ctx.font = (String(st.val).length > 15 ? '800 15px ' : '800 17.5px ') + fontMono;
-      ctx.fillText(st.val, bx + boxW / 2, boxY + 56);
+      ctx.fillText(st.val, bx + boxW / 2, boxY + 56, boxW - 12);
     });
     ctx.textAlign = 'left';
 
@@ -228,7 +236,7 @@
       'Không miễn lỗi; mỗi ký tự sai/trống trừ ' + formatScore(penaltyPerChar) + 'đ; làm tròn xuống 0.5; gõ >= 30% đề giữ sàn 1.5đ.'
     );
     ctx.font = (explainStr.length > 125 ? '600 11.5px ' : '600 12.5px ') + fontSans;
-    ctx.fillText(explainStr, pad + 14, 321);
+    ctx.fillText(explainStr, pad + 14, 321, W - pad * 2 - 28);
 
     // Khung chi tiết từng ký tự của 2 phần
     const evY = 348;
@@ -305,7 +313,7 @@
   }
 
   window.ProofCapture = {
-    captureProofImage: captureProofImage,
+    encodeCharDetails: encodeCharDetails,
     renderNativeCanvasProof: renderNativeCanvasProof
   };
 })();

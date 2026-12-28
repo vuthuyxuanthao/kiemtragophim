@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/styles.css?v=20261228b" />
 </head>
 <body data-app-page="teacher">
   <!-- Thanh tiêu đề trang Quản trị dành riêng cho Giáo viên -->
@@ -135,6 +135,14 @@
           </button>
         </div>
 
+        <!-- Cảnh báo khi mã Code.gs trên Google là bản cũ -->
+        <div id="teacher-outdated-alert" class="cloud-alert-banner hidden">
+          <div>
+            <strong>⚠️ Mã Code.gs đang chạy trên Google là bản cũ — học sinh chưa thể vào thi!</strong>
+            <span>Vào Tab 4 bấm <strong>"Sao chép toàn bộ mã Code.gs"</strong>, dán đè vào Apps Script và lưu lại. Sau đó: <strong>Triển khai → Quản lý các tùy chọn triển khai → ✏️ → Phiên bản mới → Triển khai</strong>, rồi bấm "Đồng bộ dữ liệu".</span>
+          </div>
+        </div>
+
         <!-- TAB 1: THIẾT LẬP BÀI KIỂM TRA 2 PHẦN & ĐIỂM TỐI ĐA -->
         <div id="tab-exam-config" class="t-tab-panel active">
           <div class="teacher-two-col">
@@ -239,6 +247,45 @@
                     placeholder="Nhập hoặc dán đoạn văn ngắn cho Phần 2 (nếu có dấu hệ thống sẽ tự động bỏ dấu khi lưu)..."
                   ></textarea>
                 </div>
+              </div>
+
+              <!-- ĐỀ RIÊNG CHO HỌC SINH HÒA NHẬP -->
+              <div id="cfg-alt-exam-box" class="config-part-box alt-exam-box mt-14">
+                <div class="config-part-header">
+                  <strong>ĐỀ HÒA NHẬP: đề riêng cho học sinh hòa nhập, thi cùng lúc với lớp</strong>
+                  <span id="cfg-alt-stats" class="counter-pill">Tổng đề: 0 ký tự</span>
+                </div>
+                <p id="cfg-alt-student-list" class="field-hint"></p>
+
+                <div class="alt-row-line">
+                  <label class="row-config-toggle"><input type="checkbox" id="cfg-alt-enable-home" /> <span>Hàng cơ sở</span></label>
+                  <input type="text" id="cfg-alt-row-home" class="form-control font-mono-input" aria-label="Đề hòa nhập: hàng cơ sở" />
+                </div>
+                <div class="alt-row-line">
+                  <label class="row-config-toggle"><input type="checkbox" id="cfg-alt-enable-top" /> <span>Hàng trên</span></label>
+                  <input type="text" id="cfg-alt-row-top" class="form-control font-mono-input" aria-label="Đề hòa nhập: hàng trên" />
+                </div>
+                <div class="alt-row-line">
+                  <label class="row-config-toggle"><input type="checkbox" id="cfg-alt-enable-bottom" /> <span>Hàng dưới</span></label>
+                  <input type="text" id="cfg-alt-row-bottom" class="form-control font-mono-input" aria-label="Đề hòa nhập: hàng dưới" />
+                </div>
+
+                <div class="form-group">
+                  <label for="cfg-alt-sample-text">Bài gõ ngắn (để trống nếu chỉ cho gõ hàng phím)</label>
+                  <textarea id="cfg-alt-sample-text" class="form-control" rows="2"></textarea>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="form-group mb-0">
+                    <label class="row-config-toggle"><input type="checkbox" id="cfg-alt-time-enabled" /> <span>Giới hạn thời gian (giây)</span></label>
+                    <input type="number" id="cfg-alt-time-seconds" class="form-control" min="30" max="7200" step="30" aria-label="Đề hòa nhập: thời gian (giây)" />
+                  </div>
+                  <div class="form-group mb-0">
+                    <label for="cfg-alt-penalty">Trừ điểm mỗi lỗi</label>
+                    <input type="number" id="cfg-alt-penalty" class="form-control" min="0.01" max="1" step="0.01" />
+                  </div>
+                </div>
+                <p id="cfg-alt-blank-score" class="field-hint"></p>
               </div>
             </div>
 
@@ -358,7 +405,7 @@
 
               <div class="roster-save-bar">
                 <button type="button" id="btn-save-roster" class="btn btn-success btn-lg btn-block">
-                  ☁️ Lưu toàn bộ Danh sách Lớp &amp; HS
+                  ☁️ Lưu danh sách Lớp &amp; HS
                 </button>
               </div>
             </div>
@@ -370,6 +417,9 @@
                   <p class="text-muted" id="selected-class-sub">Chọn một lớp ở cột bên trái để thêm hoặc chỉnh sửa học sinh.</p>
                 </div>
                 <div class="roster-header-actions">
+                  <button type="button" id="btn-rename-class" class="btn btn-outline btn-sm">
+                    ✏️ Đổi tên lớp
+                  </button>
                   <button type="button" id="btn-unlock-whole-class" class="btn btn-outline btn-sm">
                     🔓 Mở khóa thi lại cả lớp này
                   </button>
@@ -377,6 +427,16 @@
                     🗑️ Xóa lớp
                   </button>
                 </div>
+              </div>
+
+              <div id="rename-class-box" class="bulk-add-box hidden">
+                <label for="rename-class-input">Tên lớp mới</label>
+                <div class="add-inline-row">
+                  <input type="text" id="rename-class-input" class="form-control" placeholder="VD: 4/1, 5A" />
+                  <button type="button" id="btn-rename-class-save" class="btn btn-primary">Lưu tên mới</button>
+                  <button type="button" id="btn-rename-class-cancel" class="btn btn-outline">Hủy</button>
+                </div>
+                <span class="field-hint">Điểm, trạng thái đã thi và thư mục ảnh của lớp được giữ nguyên và chuyển theo tên mới.</span>
               </div>
 
               <div class="bulk-add-box">
@@ -395,7 +455,7 @@
                     placeholder="Nguyễn Văn An&#10;Trần Thị Bình&#10;Lê Hoàng Cường..."
                   ></textarea>
                   <div class="bulk-paste-actions">
-                    <span class="field-hint">Tự động bỏ dòng trống, số thứ tự đầu dòng và tên trùng lặp.</span>
+                    <span class="field-hint">Tự động bỏ dòng trống, số thứ tự, ngày sinh. Em trùng họ tên được thêm số (2), (3).</span>
                     <div>
                       <button type="button" id="btn-apply-bulk-append" class="btn btn-primary btn-sm">+ Thêm nối tiếp vào lớp</button>
                       <button type="button" id="btn-apply-bulk-replace" class="btn btn-warning btn-sm">Thay thế danh sách lớp này</button>
@@ -410,13 +470,14 @@
                     <tr>
                       <th style="width: 60px">STT</th>
                       <th>Họ và tên Học sinh</th>
-                      <th style="width: 220px">Trạng thái dự thi (Drive)</th>
+                      <th style="width: 150px">Loại đề</th>
+                      <th style="width: 200px">Trạng thái dự thi (Drive)</th>
                       <th style="width: 210px">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody id="roster-students-tbody">
                     <tr>
-                      <td colspan="4" class="empty-cell">Hãy chọn một lớp học ở bên trái.</td>
+                      <td colspan="5" class="empty-cell">Hãy chọn một lớp học ở bên trái.</td>
                     </tr>
                   </tbody>
                 </table>
@@ -462,6 +523,7 @@
                 <a id="link-open-google-sheet" href="#" target="_blank" rel="noopener" class="btn btn-outline hidden">
                   📗 Mở bảng điểm Google Sheets
                 </a>
+                <button type="button" id="btn-fill-missing-proofs" class="btn btn-warning hidden"></button>
                 <button type="button" id="btn-export-csv" class="btn btn-success">
                   📥 Xuất bảng điểm Excel (.CSV)
                 </button>
@@ -518,7 +580,7 @@
                   🔗 Kiểm tra &amp; Lưu kết nối Google Drive
                 </button>
                 <button type="button" id="btn-push-local-to-cloud" class="btn btn-outline">
-                  ⬆️ Đẩy đề thi &amp; danh sách lớp hiện tại lên Drive
+                  ⬆️ Đưa dữ liệu nhập cục bộ trên máy này lên Drive
                 </button>
                 <button type="button" id="btn-disconnect-gas" class="btn btn-danger-outline">
                   ↺ Về Drive mặc định / Cục bộ
@@ -646,10 +708,10 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- SCRIPTS -->
-  <script src="js/config.js"></script>
-  <script src="js/gas-template.js"></script>
-  <script src="js/storage-api.js"></script>
-  <script src="js/proof-capture.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/config.js?v=20261228b"></script>
+  <script src="js/gas-template.js?v=20261228b"></script>
+  <script src="js/storage-api.js?v=20261228b"></script>
+  <script src="js/proof-capture.js?v=20261228b"></script>
+  <script src="js/app.js?v=20261228b"></script>
 </body>
 </html>

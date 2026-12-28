@@ -12,99 +12,104 @@
   const IDB_NAME = 'TypingExamResultImageDB';
   const IDB_STORE = 'resultImages';
 
-  (function captureUrlParam() {
+  // Bản Code.gs tối thiểu mà trang web này cần (xem API_VERSION trong Code.gs)
+  const REQUIRED_API_VERSION = 3;
+
+  const GAS_URL_PATTERN = /^https:\/\/script\.google\.com\/(?:macros|a\/macros\/[^\/?#]+|a\/[^\/?#]+\/macros)\/s\/[A-Za-z0-9_-]+\/exec(\?.*)?$/i;
+
+  const IS_TEACHER_PAGE = Boolean(
+    typeof document !== 'undefined' && document.body && document.body.getAttribute('data-app-page') === 'teacher'
+  );
+
+  function isValidGasUrl(url) {
+    return GAS_URL_PATTERN.test(String(url || '').trim());
+  }
+
+  function getConfigUrl() {
+    return String((window.TYPING_EXAM_CONFIG || {}).GOOGLE_SCRIPT_URL || '').trim();
+  }
+
+  function getUrlFromLink() {
     try {
       const params = new URLSearchParams(window.location.search);
-      const rawUrl = params.get('drive') || params.get('gas');
-      if (rawUrl && /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/i.test(rawUrl.trim())) {
-        localStorage.setItem(LS_KEY_GAS_URL, rawUrl.trim());
-      }
-    } catch (ignore) {}
-  })();
+      const raw = (params.get('drive') || params.get('gas') || '').trim();
+      return isValidGasUrl(raw) ? raw : '';
+    } catch (ignore) {
+      return '';
+    }
+  }
 
+  /**
+   * - Trang Học sinh: theo đúng link đang mở (?drive=...), không có thì dùng Drive mặc định trong config.js.
+   *   Không ghi nhớ lên máy, nhờ vậy máy phòng lab không bị "dính" Drive của Giáo viên khác.
+   * - Trang Giáo viên: dùng Drive riêng đã lưu trên trình duyệt này, không có thì dùng mặc định.
+   */
   function getScriptUrl() {
     const saved = (localStorage.getItem(LS_KEY_GAS_URL) || '').trim();
-    if (saved) return saved;
-    const cfgUrl = (window.TYPING_EXAM_CONFIG && window.TYPING_EXAM_CONFIG.GOOGLE_SCRIPT_URL || '').trim();
-    return cfgUrl;
+    if (IS_TEACHER_PAGE) return saved || getConfigUrl();
+    return getUrlFromLink() || getConfigUrl() || saved;
   }
 
   function setScriptUrl(url) {
     const trimmed = String(url || '').trim();
-    if (!trimmed) {
+    if (!trimmed || trimmed === getConfigUrl()) {
       localStorage.removeItem(LS_KEY_GAS_URL);
-      return '';
+    } else {
+      localStorage.setItem(LS_KEY_GAS_URL, trimmed);
     }
-    localStorage.setItem(LS_KEY_GAS_URL, trimmed);
     return trimmed;
-  }
-
-  function isValidGasUrl(url) {
-    return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(\?.*)?$/i.test(String(url || '').trim());
   }
 
   function isCloudConnected() {
     return isValidGasUrl(getScriptUrl());
   }
 
-  async function gasGet(action, extraParams) {
-    const baseUrl = getScriptUrl();
-    if (!isValidGasUrl(baseUrl)) {
-      throw new Error('Chưa cấu hình URL Web App Google Apps Script hợp lệ.');
-    }
-    const urlObj = new URL(baseUrl);
-    urlObj.searchParams.set('action', action);
-    urlObj.searchParams.set('_t', String(Date.now()));
-    if (extraParams) {
-      Object.keys(extraParams).forEach(function (k) {
-        urlObj.searchParams.set(k, extraParams[k]);
-      });
-    }
+  function wait(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
 
-    const res = await fetch(urlObj.toString(), {
-      method: 'GET',
-      redirect: 'follow',
-      credentials: 'omit'
-    });
-
-    if (!res.ok) {
-      throw new Error('Lỗi kết nối Google Apps Script (HTTP ' + res.status + ').');
-    }
-
-    const text = await res.text();
+  async function requestJson(url, options, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, timeoutMs);
     try {
-      return JSON.parse(text);
-    } catch (parseErr) {
-      throw new Error('Phản hồi từ Google Apps Script không phải JSON hợp lệ. Hãy kiểm tra quyền truy cập "Bất kỳ ai (Anyone)" khi Triển khai Web App.');
+      const res = await fetch(url, Object.assign({
+        redirect: 'follow',
+        credentials: 'omit',
+        signal: controller.signal
+      }, options));
+      if (!res.ok) throw new Error('Máy chủ Google báo lỗi HTTP ' + res.status + '.');
+      const text = await res.text();
+      try {
+        return JSON.parse(text);
+      } catch (parseErr) {
+        throw new Error('Phản hồi từ Google Apps Script không hợp lệ (máy chủ đang quá tải, hoặc Web App chưa đặt quyền "Bất kỳ ai").');
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw new Error('Máy chủ Google phản hồi quá lâu.');
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  async function gasPost(payload) {
-    const baseUrl = getScriptUrl();
-    if (!isValidGasUrl(baseUrl)) {
-      throw new Error('Chưa cấu hình URL Web App Google Apps Script hợp lệ.');
-    }
+  function requireGasUrl(url) {
+    if (!isValidGasUrl(url)) throw new Error('Chưa cấu hình URL Web App Google Apps Script hợp lệ.');
+    return url;
+  }
 
-    const res = await fetch(baseUrl, {
+  async function gasGet(action, baseUrl) {
+    const urlObj = new URL(requireGasUrl(baseUrl || getScriptUrl()));
+    urlObj.searchParams.set('action', action);
+    urlObj.searchParams.set('_t', String(Date.now()));
+    return requestJson(urlObj.toString(), { method: 'GET' }, 30000);
+  }
+
+  async function gasPost(payload, baseUrl) {
+    return requestJson(requireGasUrl(baseUrl || getScriptUrl()), {
       method: 'POST',
-      redirect: 'follow',
-      credentials: 'omit',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8'
-      },
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
-    });
-
-    if (!res.ok) {
-      throw new Error('Lỗi gửi dữ liệu lên Google Drive (HTTP ' + res.status + ').');
-    }
-
-    const text = await res.text();
-    try {
-      return JSON.parse(text);
-    } catch (parseErr) {
-      throw new Error('Không đọc được phản hồi từ Google Apps Script. Hãy đảm bảo Web App được triển khai với quyền "Bất kỳ ai (Anyone)".');
-    }
+    }, 60000);
   }
 
   /* ======================== KHO LƯU TRỮ CỤC BỘ DỰ PHÒNG ======================== */
@@ -226,6 +231,7 @@
           const hit = testedMap[makeStudentKey(c.className, sName)] || null;
           return {
             name: sName,
+            examType: s && s.examType === 'alt' ? 'alt' : 'main',
             hasTested: Boolean(hit),
             score: hit ? hit.score : null,
             maxScore: hit ? hit.maxScore : null,
@@ -256,32 +262,48 @@
     isValidGasUrl: isValidGasUrl,
     isCloudConnected: isCloudConnected,
 
-    async pingUrl(customUrl) {
-      const prev = getScriptUrl();
-      try {
-        if (customUrl !== undefined) setScriptUrl(customUrl);
-        return await gasGet('ping');
-      } catch (err) {
-        if (customUrl !== undefined) setScriptUrl(prev);
-        throw err;
-      }
+    /** true khi Code.gs đang triển khai trên Google là bản cũ, chưa hỗ trợ cách nộp bài mới. */
+    isBackendOutdated(data) {
+      return Boolean(data) && data.mode === 'cloud' && (Number(data.apiVersion) || 0) < REQUIRED_API_VERSION;
+    },
+
+    /** Thử kết nối tới URL mà KHÔNG đổi Drive đang dùng. */
+    async pingUrl(url) {
+      return gasGet('ping', url);
     },
 
     async getPublicData() {
       if (isCloudConnected()) {
-        const res = await gasGet('getPublicData');
-        if (!res.ok) throw new Error(res.error || 'Không tải được dữ liệu từ Google Drive.');
-        res.mode = 'cloud';
-        return res;
+        // Cả lớp mở trang cùng lúc có thể khiến Google từ chối vài máy -> tự thử lại
+        let lastError = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          if (attempt > 0) await wait(1000 * attempt + Math.random() * 1500);
+          try {
+            const res = await gasGet('getPublicData');
+            if (!res.ok) throw new Error(res.error || 'Không tải được dữ liệu từ Google Drive.');
+            res.mode = 'cloud';
+            return res;
+          } catch (err) {
+            lastError = err;
+          }
+        }
+        throw lastError;
       }
       return buildPublicDataFromLocal(loadLocalDb());
     },
 
-    async submitResult(payload) {
-      if (isCloudConnected()) {
-        return await gasPost(Object.assign({ action: 'submitResult' }, payload));
-      }
+    /** Bước 1 khi nộp lên Google Drive: chỉ ghi điểm (nhanh). */
+    async submitScoreToCloud(payload, gasUrl) {
+      return gasPost(Object.assign({ action: 'submitResult' }, payload), gasUrl);
+    },
 
+    /** Bước 2: tải ảnh minh chứng lên thư mục Lớp trên Drive. */
+    async uploadProofToCloud(payload, gasUrl) {
+      return gasPost(Object.assign({ action: 'uploadProof' }, payload), gasUrl);
+    },
+
+    /** Lưu cả điểm và ảnh vào trình duyệt khi chưa kết nối Google Drive. */
+    async submitResultLocally(payload) {
       const db = loadLocalDb();
       const key = makeStudentKey(payload.className, payload.studentName);
       const duplicate = (db.results || []).find(function (r) {
@@ -318,7 +340,9 @@
         durationSeconds: Number(payload.durationSeconds) || 0,
         proofUrl: '',
         driveFileId: localFileId,
-        charDetailsJson: JSON.stringify(payload.charDetails || [])
+        charDetailsJson: JSON.stringify(payload.charDetails || []),
+        examType: payload.examType === 'alt' ? 'alt' : 'main',
+        penaltyPerChar: Number(payload.penaltyPerChar) || 0
       });
       saveLocalDb(db);
 
@@ -402,12 +426,39 @@
         return {
           className: String(c.className || '').trim(),
           students: (c.students || []).map(function (s) {
-            return typeof s === 'string' ? s.trim() : String(s.name || '').trim();
-          }).filter(Boolean)
+            return {
+              name: (typeof s === 'string' ? s : String(s.name || '')).trim(),
+              examType: s.examType === 'alt' ? 'alt' : 'main'
+            };
+          }).filter(function (s) { return Boolean(s.name); })
         };
       }).filter(function (c) { return Boolean(c.className); });
       saveLocalDb(db);
       return { ok: true, message: 'Đã cập nhật danh sách lớp học và học sinh!' };
+    },
+
+    async renameClass(password, oldName, newName) {
+      if (isCloudConnected()) {
+        const res = await gasPost({ action: 'renameClass', password: password, oldName: oldName, newName: newName });
+        if (!res.ok && /Action POST không hợp lệ/.test(res.error || '')) {
+          return { ok: false, error: 'Mã Code.gs trên Google chưa có chức năng đổi tên lớp. Hãy dán lại mã mới ở Tab 4 và Triển khai "Phiên bản mới".' };
+        }
+        return res;
+      }
+      const db = loadLocalDb();
+      if (String(password || '') !== String(db.teacherPassword || '123456')) {
+        return { ok: false, error: 'Mật khẩu Giáo viên không hợp lệ.' };
+      }
+      const same = function (a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); };
+      if (!same(oldName, newName) && db.results.some(function (r) { return same(r.className, newName); })) {
+        return { ok: false, error: 'Bảng điểm còn kết quả cũ mang tên Lớp "' + newName + '". Hãy chọn tên khác.' };
+      }
+      db.classes.concat(db.results).forEach(function (item) {
+        if (same(item.className, oldName)) item.className = newName;
+      });
+      db.config.examAllowedClasses = (db.config.examAllowedClasses || []).map(function (c) { return same(c, oldName) ? newName : c; });
+      saveLocalDb(db);
+      return { ok: true, message: 'Đã đổi tên Lớp "' + oldName + '" thành "' + newName + '".' };
     },
 
     async resetStudentResult(password, className, studentName, resetAllInClass) {
@@ -464,6 +515,25 @@
         });
       }
       return { ok: false, error: 'Chưa kết nối Google Drive để tải ảnh Kết quả thực hành của học sinh.' };
+    },
+
+    /**
+     * Đề & danh sách lớp Giáo viên đã tự nhập ở chế độ cục bộ trên máy này.
+     * Trả null nếu kho cục bộ chỉ có 2 lớp mẫu, để không bao giờ ghi đè lớp thật bằng dữ liệu mẫu.
+     */
+    getLocalSetupSummary() {
+      const localDb = loadLocalDb();
+      const toNames = function (classes) {
+        return JSON.stringify((classes || []).map(function (c) {
+          return [c.className, (c.students || []).map(function (s) { return typeof s === 'string' ? s : s.name; })];
+        }));
+      };
+      const samples = (window.TYPING_EXAM_CONFIG || {}).DEFAULT_CLASSES || [];
+      if (localDb.classes.length === 0 || toNames(localDb.classes) === toNames(samples)) return null;
+      return {
+        classCount: localDb.classes.length,
+        studentCount: localDb.classes.reduce(function (sum, c) { return sum + (c.students || []).length; }, 0)
+      };
     },
 
     async pushLocalSetupToCloud(cloudPassword) {
